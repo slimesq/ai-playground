@@ -348,10 +348,10 @@ test('a full old practice backup and its Undo restore active explicit false and 
 
 test('the shipped old-video metadata can recover exact completed coverage across new weekly splits', () => {
   const current = shippedData();
-  assert.equal(current.legacyVideoTasks.filter(task => task.track !== 'ls').length, 46);
+  assert.equal(current.legacyVideoTasks.filter(task => task.track !== 'ls').length, 58);
   assert.equal(current.legacyVideoTasks.filter(task => task.generation === 2).length, 13);
   const videos = current.weeks.flatMap(week => week.tasks).filter(task => task.track === 'ydy' && task.activity === 'video');
-  assert.equal(videos.length, 27);
+  assert.equal(videos.length, 30);
   const records = Object.fromEntries(current.legacyVideoTasks.filter(task => task.track !== 'ls' && !task.generation).map(task => [task.id, entry()]));
   const h = harness({ entries: records }, current);
   for (const task of videos) {
@@ -469,7 +469,7 @@ test('historical import Undo preserves unrelated concurrent tab edits and ordina
   assert.equal(normal.run('replaceRequested'), false);
 });
 
-test('shipped five-hour records map exact stopping positions into two-hour tasks and mask old completion', () => {
+test('shipped five-hour records map exact stopping positions into thematic tasks and mask old completion', () => {
   const current = shippedData();
   const original = Object.fromEntries(current.legacyVideoTasks.filter(task => task.track !== 'ls' && !task.generation).map(task => [task.id, entry()]));
   const fiveHour = current.legacyVideoTasks.filter(task => task.generation === 2 && task.projectId === 'studio-course');
@@ -486,13 +486,91 @@ test('shipped five-hour records map exact stopping positions into two-hour tasks
   assert.deepEqual(h.json(`taskProgress(${JSON.stringify(target.id)})`), {
     kind: 'video', segmentIndex: targetIndex, positionSecond, note: `${oldTask.title}：旧五小时课程停点`
   });
-  const following = current.weeks.flatMap(week => week.tasks).find(task => task.id.startsWith('ydy2h-') && task.week > target.week
-    && task.learningSegments.some(part => oldTask.learningSegments.some(old => old.sectionId === part.sectionId && old.startSecond < part.endSecond && part.startSecond < old.endSecond)));
+  const studio = current.weeks.flatMap(week => week.tasks).filter(task => task.id.startsWith('ydy2h-'));
+  const following = studio.slice(studio.indexOf(target) + 1).find(task => task.learningSegments.some(part =>
+    oldTask.learningSegments.some(old => old.sectionId === part.sectionId && old.startSecond < part.endSecond && part.startSecond < old.endSecond)));
   assert.ok(following);
   assert.equal(h.run(`taskDone(${JSON.stringify(following.id)})`), false);
   assert.equal(h.run(`taskProgress(${JSON.stringify(following.id)}).positionSecond`), following.learningSegments[0].startSecond);
   assert.deepEqual(h.json(`state.entries[${JSON.stringify(oldTask.id)}]`), raw);
   assert.equal(h.run(`Object.hasOwn(state.entries, ${JSON.stringify(target.id)})`), false);
+});
+
+test('v5 Studio video coverage migrates to v6 while the 110 old workdays stay read-only through restore and Undo', async () => {
+  const plan = shippedData();
+  const previous = plan.legacyVideoTasks.filter(task => task.id.startsWith('ydy2h-v1-'));
+  const days = plan.legacyReferenceTasks.filter(task => /^studio-(source|v1)-day-/.test(task.id));
+  const studio = plan.weeks.flatMap(week => week.tasks).filter(task => task.projectId === 'studio-course');
+  const videos = studio.filter(task => task.activity === 'video');
+  const work = studio.filter(task => task.studioUnits);
+  assert.equal(previous.length, 12);
+  assert.ok(previous.every(task => task.generation === 3));
+  assert.equal(days.length, 110);
+  assert.equal(videos.length, 15);
+  assert.equal(work.length, 107);
+  const entries = Object.fromEntries([...previous, ...days].map(task => [task.id, entry(true, stamp, {
+    evidence: `旧成果 ${task.id}`,
+    progress: task.activity === 'video' ? { kind: 'video', note: task.title }
+      : { kind: 'practice', workedMinutes: 103, completedSteps: [0], note: task.title }
+  })]));
+  const backup = { version: 3, entries, entrySnapshots: [...previous, ...days].map(({ id, title, day, track, date }) =>
+    ({ taskId: id, task: { id, title, day, track, date }, record: entries[id] })) };
+  const h = harness(undefined, plan);
+  const report = h.json(`importStateWithReport(${JSON.stringify(backup)})`);
+  assert.equal(report.historyMatched, 122);
+  assert.equal(report.activeMatched, 15, 'Only equivalent video intervals carry over');
+  assert.equal(report.unmatched, 0);
+  await h.run(`importData({ text: async () => ${JSON.stringify(JSON.stringify(backup))} })`);
+  assert.deepEqual(h.json('state.entries'), entries);
+  for (const task of videos) assert.equal(h.run(`taskDone('${task.id}')`), true, task.id);
+  const sources = new Set();
+  for (const task of work) {
+    assert.equal(h.run(`taskEntry('${task.id}')`), null, task.id);
+    for (const source of h.json(`legacyTaskRecords('${task.id}')`)) {
+      assert.equal(source.referenceOnly, true);
+      assert.deepEqual(source.record, entries[source.task.id]);
+      sources.add(source.task.id);
+    }
+  }
+  assert.deepEqual(sources, new Set(days.map(task => task.id)), 'Every previous workday is still reachable');
+  h.run('const undoImport = lastToastArgs[1]; exportData()');
+  const exported = h.downloads.at(-1);
+  assert.deepEqual(exported.archivedEntries, entries);
+  for (const task of videos) assert.equal(Object.hasOwn(exported.entries, task.id), false, 'No synthetic check-ins');
+  h.run('undoImport.run()');
+  assert.deepEqual(h.json('state.entries'), {});
+});
+
+test('a v5 stop or cancellation masks only its own section ranges after the v6 Studio reorder', () => {
+  const plan = shippedData();
+  const fiveHour = plan.legacyVideoTasks.filter(task => task.projectId === 'studio-course' && task.generation === 2);
+  const previous = plan.legacyVideoTasks.filter(task => task.id.startsWith('ydy2h-v1-'));
+  const videos = plan.weeks.flatMap(week => week.tasks).filter(task => task.id.startsWith('ydy2h-v2-'));
+  // The old final card resumed lesson 45 at 07:43. In v6, lessons 45–47
+  // moved to the third card and lesson 48 stayed on the last one.
+  const old = previous.find(task => task.id === 'ydy2h-v1-w24-studio-course');
+  const target = videos[2];
+  assert.equal(old.learningSegments[0].startSecond, 463);
+  assert.equal(target.learningSegments[3].sectionId, old.learningSegments[0].sectionId);
+  assert.equal(target.learningSegments[3].startSecond, 0);
+  const positionSecond = 463 + 73;
+  const entries = Object.fromEntries([...fiveHour, ...previous].map(task => [task.id, entry()]));
+  entries[old.id] = entry(false, later, { evidence: '旧版停点证据',
+    progress: { kind: 'video', segmentIndex: 0, positionSecond, note: '旧版中途停点' } });
+  const h = harness({ entries }, plan);
+  assert.equal(h.run(`taskDone('${target.id}')`), false);
+  assert.deepEqual(h.json(`taskProgress('${target.id}')`), {
+    kind: 'video', segmentIndex: 3, positionSecond, note: `${old.title}：旧版中途停点`
+  });
+  assert.match(h.run(`taskEntry('${target.id}').evidence`), /旧版停点证据/);
+  assert.deepEqual(h.json('state.entries'), entries);
+  h.run(`state.entries['${old.id}'] = ${JSON.stringify(entry(false, later))}`);
+  assert.equal(h.run(`taskProgress('${target.id}').positionSecond`), 463, 'Cancelling the suffix preserves the earlier prefix');
+  assert.deepEqual(h.json("allTasks.filter(task => task.id.startsWith('ydy2h-v2-') && !taskDone(task.id)).map(task => task.id)"),
+    [target.id, videos.at(-1).id]);
+  h.run(`changeTask('${target.id}', true)`);
+  assert.equal(h.run(`taskDone('${target.id}')`), true, 'An explicit v6 check-in wins');
+  assert.deepEqual(h.json(`state.entries['${old.id}']`), entry(false, later));
 });
 
 test('shipped cloud five-hour records recover every four-hour interval without writing replacement check-ins', () => {

@@ -5,10 +5,14 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { test } = require('node:test');
+const { withPractice } = require('./practice-fixture');
+const { withVideoOnly } = require('./video-only-fixture');
 
 const root = path.resolve(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'study-tracker.html'), 'utf8');
-const data = JSON.parse(html.match(/const DATA\s*=\s*(\{[\s\S]*?\})\s*;\s*<\/script>/)[1]);
+const videoPlan = withVideoOnly(JSON.parse(html.match(/const DATA\s*=\s*(\{[\s\S]*?\})\s*;\s*<\/script>/)[1]));
+// Keep the historical practice editor, prerequisite and recovery cases reproducible.
+const data = withPractice(videoPlan);
 const source = fs.readFileSync(path.join(root, 'tracker-ui.js'), 'utf8').replace(/\ninit\(\);\s*$/, '\n');
 const storeKey = 'av_study_tracker_regenerated_v2';
 const replaceStoreKey = `${storeKey}:replace_v1`;
@@ -22,12 +26,12 @@ const practiceTask = tasks.find(task => task.track === 'ydy' && task.activity ==
 const coreHandoff = tasks.find(task => task.id === 'edoyun-module-v1-studio-course-selftest-handoff');
 const courseWorkday = coreHandoff.workSessions.find(session => { const day = new Date(session.date).getUTCDay(); return day >= 1 && day <= 5; }).date;
 
-function harness(seed, marker, beforeStoreSet) {
+function harness(seed, marker, beforeStoreSet, plan = data) {
   const saved = new Map(seed ? [[storeKey, JSON.stringify(seed)]] : []);
   if (marker) saved.set(`${replaceJournalPrefix}${marker.generation ?? 0}:${marker.id}:${marker.revision}:${marker.status}:seed`, JSON.stringify(marker));
   const downloads = [];
   const sandbox = vm.createContext({
-    DATA: data,
+    DATA: plan,
     console,
     navigator: { onLine: true },
     localStorage: {
@@ -58,6 +62,53 @@ function harness(seed, marker, beforeStoreSet) {
     json: expression => JSON.parse(vm.runInContext(`JSON.stringify(${expression})`, sandbox))
   };
 }
+
+test('on the video-only calendar, unfinished lessons stay serial and past practice records never unlock the next project', () => {
+  const lessons = videoPlan.weeks.flatMap(week => week.tasks).filter(task => task.track === 'ydy');
+  const archived = videoPlan.legacyReferenceTasks.filter(task => task.id.startsWith('edoyun-module-v1-'));
+  assert.equal(lessons.length, 27);
+  assert.ok(lessons.every(task => task.activity === 'video' && task.day === '周六'));
+  const entries = Object.fromEntries(archived.map(task => [task.id, { done: true, updatedAt: stamp }]));
+  const h = harness({ entries }, undefined, undefined, videoPlan);
+  const projects = ['yibo', 'yunzhujiao', 'studio-course'];
+  for (const project of projects) {
+    const videos = lessons.filter(task => task.projectId === project);
+    assert.equal(h.evaluate('activeProjectLearningGroup()'), project);
+    assert.equal(h.evaluate("learningRecommendation('ydy', '2027-05-08').next.id"), videos[0].id);
+    const goal = h.json(`milestoneTasks(DATA.milestones.find(goal => goal.id === ${JSON.stringify(project)})).map(task => task.id)`);
+    assert.deepEqual(goal, videos.map(task => task.id));
+    h.evaluate(`for (const id of ${JSON.stringify(goal.slice(1))}) state.entries[id] = createEntry(true, ${JSON.stringify(stamp)});`);
+    assert.equal(h.evaluate('activeProjectLearningGroup()'), project, 'Completing the last video cannot mask earlier gaps');
+    h.evaluate(`changeTask(${JSON.stringify(videos[0].id)}, true)`);
+  }
+  assert.equal(h.evaluate('activeProjectLearningGroup()'), '');
+  assert.equal(h.evaluate('allLearningComplete()'), false, 'The Zero Voice lessons remain required');
+  for (const [id, record] of Object.entries(entries)) assert.deepEqual(h.json(`state.entries[${JSON.stringify(id)}]`), record);
+});
+
+test('the two free course weeks have no fixed practice or automatic weekday project work', () => {
+  const h = harness(undefined, undefined, undefined, videoPlan);
+  h.evaluate(`for (const task of allTasks.filter(task => task.track === 'ls')) state.entries[task.id] = createEntry(true, ${JSON.stringify(stamp)});`);
+  const freeWeeks = videoPlan.weeks.filter(w => [32, 33].includes(w.week));
+  assert.equal(freeWeeks.length, 2);
+  for (const week of freeWeeks) {
+    assert.deepEqual(h.json(`scheduledTasksForWeek(${week.week}).map(task => task.id)`), []);
+    assert.deepEqual(h.json(`todayLearningSelection(${JSON.stringify(week.start)}).tasks.map(task => task.id)`), []);
+  }
+  assert.equal(h.evaluate("learningRecommendation('review').blockedByLearning"), true);
+});
+
+test('career details link to the final video and count only active lessons in the video-only plan', () => {
+  const h = harness(undefined, undefined, undefined, videoPlan);
+  const summary = () => h.evaluate('taskPrerequisiteMarkup(taskById.get(DATA.careerWorkflow.projectPreparationTaskIds[0]))');
+  const initial = summary();
+  assert.match(initial, /0 \/ 134/);
+  assert.match(initial, /data-prerequisite-task-id="ydy2h-v1-w24-studio-course"/);
+  assert.doesNotMatch(initial, /edoyun-module-v1-|项目实践|最终自测|按需补漏/);
+  h.evaluate(`for (const task of requiredLearningTasks()) state.entries[task.id] = createEntry(true, ${JSON.stringify(stamp)});`);
+  assert.match(summary(), /134 \/ 134/);
+  assert.equal(h.evaluate("learningRecommendation('review').blockedByLearning"), false);
+});
 
 test('unfinished prerequisites traverse completed gates, deduplicate shared work and tolerate dependency cycles', () => {
   const h = harness();
@@ -443,7 +494,7 @@ test('career details summarize the complete learning gate without expanding all 
   const learningCount = tasks.filter(task => task.optional !== true && (task.track === 'ls' || task.track === 'ydy')).length;
   const initial = h.evaluate(`taskPrerequisiteMarkup(taskById.get(${JSON.stringify(career.id)}))`);
   assert.match(initial, new RegExp(`全部学习 0 / ${learningCount} 项`));
-  assert.doesNotMatch(initial, /data-prerequisite-task-id="(?:ls40|ls-server-v1|ls-module-v2)-/,
+  assert.doesNotMatch(initial, /data-prerequisite-task-id="(?:ls40|ls-server-v1|ls-module-v2|ls-cs-v3)-/,
     'Course sessions remain accessible in their own outline rather than repeated in each career task');
   assert.match(initial, /data-prerequisite-task-id="edoyun-module-v1-studio-course-selftest-handoff"/,
     'The final learning acceptance remains directly accessible');
@@ -518,11 +569,11 @@ test('partial stop survives save, v3 export/import, completion Undo, and reload 
 test('partial practice and video entries do not alter the fixed workload or milestone counts', () => {
   assert.equal(data.weeks.length, Math.max(...data.planPhases.map(phase => phase.endWeek)));
   const lsSessions = tasks.filter(task => task.track === 'ls' && task.activity === 'video');
-  assert.equal(lsSessions.length, 122);
-  assert.equal(lsSessions.reduce((sum, task) => sum + task.durationSeconds, 0), 292533);
+  assert.equal(lsSessions.length, 107);
+  assert.equal(lsSessions.reduce((sum, task) => sum + task.durationSeconds, 0), 251787);
   const requiredLS = lsSessions.filter(task => task.optional !== true);
-  assert.equal(requiredLS.length, 122);
-  assert.equal(requiredLS.reduce((sum, task) => sum + task.durationSeconds, 0), 292533);
+  assert.equal(requiredLS.length, 107);
+  assert.equal(requiredLS.reduce((sum, task) => sum + task.durationSeconds, 0), 251787);
   const edoyunSegments = tasks.filter(task => task.track === 'ydy').flatMap(task => task.learningSegments || []);
   assert.equal(new Set(edoyunSegments.map(segment => segment.sectionId)).size, 165);
   assert.equal(edoyunSegments.reduce((sum, segment) => sum + segment.endSecond - segment.startSecond, 0), 303529);

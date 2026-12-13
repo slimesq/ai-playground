@@ -228,7 +228,7 @@ const EXPECTED_COURSES = [
     ]
   },
   {
-    title: "云助教", firstWeek: 9, lastWeek: 17,
+    title: "云助教", firstWeek: 9, lastWeek: 12,
     sections: [
       [3762, 928],
       [3768, 690],
@@ -295,7 +295,7 @@ const EXPECTED_COURSES = [
     ]
   },
   {
-    title: "Course Studio", firstWeek: 20, lastWeek: 31,
+    title: "Course Studio", firstWeek: 13, lastWeek: 22,
     sections: [
       [4516, 455],
       [4517, 1576],
@@ -436,49 +436,14 @@ const EXPECTED_ZERO_VOICE = [
     3092
   ],
   [
-    75,
-    "01-H265-NALU分析和解码",
-    904
-  ],
-  [
-    76,
-    "02-H265编码实践",
-    1610
-  ],
-  [
-    77,
-    "03-nvdia硬件编码H264",
-    1375
-  ],
-  [
-    78,
-    "04-ffmpeg硬件解码",
-    2541
-  ],
-  [
     79,
     "05-FFmpeg两路音视频混流实现-音频混流",
     3596
   ],
   [
-    80,
-    "73-FFmpeg过滤器框架分析",
-    705
-  ],
-  [
-    81,
-    "74-视频过滤器实战",
-    1250
-  ],
-  [
-    82,
-    "75-音频过滤器实战",
-    2320
-  ],
-  [
-    83,
-    "76-FFmpeg filter补充讲解",
-    2716
+    94,
+    "87-音视频同步基础",
+    2914
   ],
   [
     133,
@@ -506,11 +471,6 @@ const EXPECTED_ZERO_VOICE = [
     1049
   ],
   [
-    138,
-    "126- HLS流媒体服务器配置",
-    1723
-  ],
-  [
     139,
     "127 HLS框架分析",
     1587
@@ -521,29 +481,9 @@ const EXPECTED_ZERO_VOICE = [
     523
   ],
   [
-    141,
-    "129-TS协议解析",
-    2115
-  ],
-  [
-    142,
-    "130-HLS抓包分析5",
-    1356
-  ],
-  [
     143,
     "131-HTTP协议分析",
     1383
-  ],
-  [
-    146,
-    "133（补充） nginx-hls-多码率测试环境搭建",
-    3449
-  ],
-  [
-    147,
-    "133（补充） TS协议补充",
-    1478
   ],
   [
     150,
@@ -631,9 +571,34 @@ const EXPECTED_ZERO_VOICE = [
     386
   ],
   [
-    194,
-    "信令服务器map实战",
-    703
+    183,
+    "打开摄像头(上)",
+    871
+  ],
+  [
+    184,
+    "打开摄像头(下)",
+    216
+  ],
+  [
+    185,
+    "打开麦克风",
+    527
+  ],
+  [
+    186,
+    "打开摄像头+麦克风",
+    163
+  ],
+  [
+    187,
+    "Web端websocket",
+    603
+  ],
+  [
+    193,
+    "js知识补充",
+    544
   ],
   [
     195,
@@ -721,51 +686,6 @@ const EXPECTED_ZERO_VOICE = [
     3121
   ],
   [
-    265,
-    "148-SRS服务器-Forward集群",
-    1521
-  ],
-  [
-    266,
-    "149-SRS服务器-Forward源码分析2",
-    1853
-  ],
-  [
-    267,
-    "150-SRS流媒体服务器-edge集群-1",
-    2491
-  ],
-  [
-    268,
-    "151-SRS流媒体服务器-edge集群-2",
-    2956
-  ],
-  [
-    269,
-    "152-SRS流媒体服务器-edge集群-3",
-    1073
-  ],
-  [
-    270,
-    "153-SRS流媒体服务器-HLS文件配置",
-    1067
-  ],
-  [
-    271,
-    "154-SRS流媒体服务器-HLS拉流分析1",
-    3545
-  ],
-  [
-    272,
-    "156-SRS流媒体服务器-HLS拉流分析3",
-    3809
-  ],
-  [
-    273,
-    "155-SRS流媒体服务器-HLS拉流分析2",
-    1848
-  ],
-  [
     274,
     "1-ZLMediaKit环境搭建-RTSP",
     1642
@@ -841,16 +761,6 @@ const EXPECTED_ZERO_VOICE = [
     615
   ],
   [
-    292,
-    "268- WebRTC 1v1通话1-配置和测试",
-    1631
-  ],
-  [
-    293,
-    "269-WebRTC 1v1通话2-逻辑分析",
-    2467
-  ],
-  [
     294,
     "270-rtmp2webrtc测试环境-",
     379
@@ -869,21 +779,6 @@ const EXPECTED_ZERO_VOICE = [
     297,
     "273-RTMP2WebRTC逻辑",
     3355
-  ],
-  [
-    298,
-    "274-WebRTC2Rtmp测试环境",
-    350
-  ],
-  [
-    299,
-    "275-WebRTC2Rtmp协议转换",
-    236
-  ],
-  [
-    300,
-    "276-WebRTC2Rtmp逻辑分析",
-    1204
   ],
   [
     301,
@@ -916,6 +811,16 @@ const EXPECTED_ZERO_VOICE = [
     4602
   ],
   [
+    308,
+    "284-RTCP-报文类型",
+    807
+  ],
+  [
+    309,
+    "285-RTCP-SR",
+    1105
+  ],
+  [
     355,
     "1-WHIP-WHEP协议介绍",
     7439
@@ -944,7 +849,16 @@ const data = JSON.parse(embedded[1]);
 const tasks = data.weeks.flatMap(week => week.tasks);
 const byId = new Map(tasks.map(task => [task.id, task]));
 const videos = tasks.filter(task => task.track === 'ydy' && task.learningSegments?.length);
-const practice = tasks.filter(task => task.id.startsWith('edoyun-module-v1-') && task.optional !== true);
+const yibo = videos.filter(task => task.projectId === 'yibo');
+const cloud = videos.filter(task => task.projectId === 'yunzhujiao');
+const studio = tasks.filter(task => task.projectId === 'studio-course');
+const studioVideos = studio.filter(task => task.activity === 'video');
+const sourceDays = studio.filter(task => task.activity === 'source');
+const developmentDays = studio.filter(task => task.activity === 'implementation');
+const studioWeeks = data.weeks.slice(12, 34);
+const previousStudioVideos = data.legacyVideoTasks.filter(task => task.projectId === 'studio-course' && task.id.startsWith('ydy2h-v1-'));
+const previousStudioWork = data.legacyReferenceTasks.filter(task => /^studio-(source|v1)-day-\d+$/.test(task.id));
+const retiredPractice = data.legacyReferenceTasks.filter(task => task.id.startsWith('edoyun-module-v1-'));
 const reviews = tasks.filter(task => task.track === 'review');
 const workflow = data.careerWorkflow;
 const preparation = workflow.preparationTaskIds.map(id => byId.get(id));
@@ -1012,65 +926,178 @@ test('the calendar stores each learning module once and charges sessions to thei
     }
     const planned = allSessions.filter(session => week.start <= session.date && session.date <= week.end);
     almostEqual(week.scheduledMinutes, sum(planned.map(session => session.minutes)), `${week.week}: weekly load comes from sessions, not module start dates`);
-    assert.ok(week.scheduledMinutes <= 12 * 60 + 1e-7, `${week.week}: fixed sessions remain within the accepted weekly maximum`);
-    almostEqual(week.totalMin, sum(planned.filter(session => session.task.track === 'ls').map(session => session.minutes)), 'Zero Voice subtotal remains genuine video time');
+    if (studioWeeks.includes(week)) {
+      assert.ok(week.scheduledMinutes <= 20 * 60 + 160 + 1e-7);
+    } else if (week.week === 10) {
+      assert.equal(week.scheduledMinutes, 4 * 240, 'The four earlier Cloud sessions stay in their historical week');
+    } else assert.ok(week.scheduledMinutes <= 12 * 60 + 1e-7);
+    const zeroVoiceSessions = planned.filter(session => session.task.track === 'ls');
+    almostEqual(week.totalMin, sum(zeroVoiceSessions.map(session => session.task.budget.videoMinutes)),
+      'Zero Voice subtotal remains genuine video time');
+    const lessonIds = zeroVoiceSessions.flatMap(session => session.task.learningSegments.map(segment => segment.sectionId));
+    assert.deepEqual(week.topics.find(topic => topic.track === 'ls')?.sourceLessonIds ?? [], [...new Set(lessonIds)],
+      'Weekly topics reference only this week’s current lesson intervals');
   }
   for (const task of tasks.filter(item => item.workSessions?.length > 1))
     assert.equal(tasks.filter(item => item.id === task.id).length, 1, 'Cross-week continuation cannot create new duplicate check-ins');
 });
 
-test('daily scheduling respects Zero Voice weekdays, course-specific video limits and project practice capacity', () => {
+test('the two Cloud weeks and all 22 Studio weeks reserve Saturdays for Zero Voice and leave Sundays free', () => {
+  assert.equal(data.planRhythm.edoyunVideoOnly, false);
+  assert.equal(data.planRhythm.studioV1, true);
+  assert.equal(data.planRhythm.weekdaySource, 'ydy');
+  assert.equal(data.planRhythm.scheduleFrom, '2026-12-14');
+  assert.equal(data.planRhythm.weekdayStudioMinutes, 240);
+  assert.equal(data.planRhythm.studioWeeklyHours, 20);
+  assert.equal(data.planRhythm.zeroVoiceMaxMinutes, 160);
   assert.deepEqual(data.planRhythm.afterCourseWeekdays.interviewDays, []);
-  assert.deepEqual(data.planRhythm.afterCourseWeekdays.projectDays, [1, 2, 3, 4, 5]);
-  assert.equal(data.planRhythm.afterCourseWeekdays.minutes, 40);
+  assert.deepEqual(data.planRhythm.afterCourseWeekdays.projectDays, []);
   assert.deepEqual(data.planRhythm.careerWeekdays.days, [1, 2, 3, 4, 5]);
-  const dates = [...new Set(allSessions.map(session => session.date))].sort();
-  for (const date of dates) {
-    const assigned = allSessions.filter(session => session.date === date);
+  assert.deepEqual(cloud.map(task => task.date), [
+    '2026-12-05', '2026-12-07', '2026-12-09', '2026-12-11', '2026-12-12',
+    '2026-12-14', '2026-12-17', '2026-12-21', '2026-12-24'
+  ]);
+  assert.ok(cloud.every(task => task.durationMinutes <= 240));
+  for (const [date, assigned] of Object.entries(Object.groupBy(allSessions, session => session.date))) {
+    const minutes = sum(assigned.map(session => session.minutes));
     assert.notEqual(weekday(date), 0, 'Sunday has no fixed sessions');
     assert.ok(assigned.every(session => Number.isFinite(session.minutes) && session.minutes > 0));
-    if (weekday(date) !== 6) {
-      if (date <= '2027-03-23') {
-        assert.equal(assigned.length, 1);
-        assert.equal(assigned[0].task.track, 'ls');
-        almostEqual(assigned[0].minutes, date === '2027-03-23' ? 2133 / 60 : 40, 'Every daily course slot is exactly forty minutes except the final remainder');
-      } else assert.ok(sum(assigned.map(session => session.minutes)) <= 40,
-        `${date}: module totals cannot be mistaken for a weekday session`);
-      assert.ok(assigned.every(session => session.task.track !== 'ydy' || !session.task.learningSegments?.length), 'Edoyun video stays on Saturday');
-    } else if (date >= data.planPhases.find(phase => phase.id === 'career').start) {
-      assert.ok(assigned.every(session => workflow.skillPreparationTaskIds.includes(session.task.id)), 'Career Saturdays are reserved for skill modules');
-      assert.ok(sum(assigned.map(session => session.minutes)) <= 300);
+    if (date < '2026-12-14') {
+      assert.equal(assigned.length, 1);
+      const task = assigned[0].task;
+      assert.ok(minutes <= (task.track === 'ls' ? 40 : task.projectId === 'yibo' ? 300 : 240));
+    } else if (date >= '2027-05-31') {
+      const ids = weekday(date) === 6 ? workflow.skillPreparationTaskIds : workflow.projectPreparationTaskIds;
+      assert.ok(assigned.every(session => ids.includes(session.task.id)));
+      assert.equal(minutes, weekday(date) === 6 ? 120 : 40);
+    } else if (weekday(date) === 6) {
+      assert.ok(assigned.every(session => session.task.track === 'ls'));
+      assert.ok([3, 4].includes(assigned.length));
+      assert.ok(minutes <= 160 + 1e-7);
+    } else if (date < '2026-12-28') {
+      assert.equal(assigned.length, 1);
+      assert.equal(assigned[0].task.projectId, 'yunzhujiao');
     } else {
-      assert.ok(assigned.every(session => session.task.track === 'ydy'));
-      const caps = { yibo: 300, yunzhujiao: 240, 'studio-course': 120 };
-      for (const [projectId, cap] of Object.entries(caps))
-        assert.ok(sum(assigned.filter(session => session.task.projectId === projectId && session.task.learningSegments?.length)
-          .map(session => session.minutes)) <= cap + 1e-7, `${projectId}: its actual video cap survives`);
-      const week = data.weeks.find(item => item.start <= date && date <= item.end);
-      assert.ok(sum(assigned.filter(session => !session.task.learningSegments?.length).map(session => session.minutes))
-        <= (week.week <= 17 ? 210 : 300), `${date}: practice has its own accepted Saturday capacity`);
+      assert.ok(assigned.every(session => session.task.projectId === 'studio-course'));
+      assert.ok(minutes <= 240 + 1e-7, date);
     }
   }
 });
 
-test('after Zero Voice ends, available weekdays continue ready course modules without inventing work before their source videos', () => {
-  const first = data.planRhythm.weekdayTransitionDate;
-  const last = data.planRhythm.courseWrapUpDate;
-  assert.equal(first, '2027-03-24');
-  for (let instant = Date.parse(`${first}T00:00:00Z`); instant <= Date.parse(`${last}T00:00:00Z`); instant += 86400000) {
-    const date = isoDate(instant);
-    if (weekday(date) === 0 || weekday(date) === 6) continue;
-    const work = allSessions.filter(session => session.date === date);
-    const ready = practice.filter(task => endDate(task) >= date
-      && (task.prerequisiteTaskIds || []).every(id => endDate(byId.get(id)) <= date));
-    if (ready.length) assert.ok(work.length > 0, `${date}: a ready unfinished course module uses the available weekday slot`);
-    assert.ok(work.every(session => session.task.id.startsWith('edoyun-module-v1-') && session.task.optional !== true));
-    assert.ok(sum(work.map(session => session.minutes)) <= 40);
+test('every Studio weekday has four hours of capacity, including 16 hours of unscheduled reserve', () => {
+  assert.equal(studioWeeks.length, 22);
+  assert.deepEqual([studioWeeks[0].start, studioWeeks.at(-1).end], ['2026-12-28', '2027-05-30']);
+  assert.ok(data.weeks.every(week => week.studioBuffers === undefined || studioWeeks.includes(week)));
+  for (const week of studioWeeks) {
+    const dates = Array.from({ length: 5 }, (_, i) => isoDate(Date.parse(week.start) + i * 86400000));
+    const buffers = week.studioBuffers ?? [];
+    if (!buffers.length) assert.equal(week.studioBuffers, undefined);
+    assert.equal(new Set(buffers.map(item => item.date)).size, buffers.length);
+    for (const { date, minutes } of buffers) {
+      assert.ok(dates.includes(date), date);
+      assert.ok(Number.isFinite(minutes) && minutes > 0 && minutes <= 240, date);
+    }
+    for (const date of dates) {
+      const work = allSessions.filter(session => session.date === date);
+      const available = buffers.find(item => item.date === date)?.minutes ?? 0;
+      almostEqual(sum(work.map(session => session.minutes)) + available, 240, date);
+      assert.equal(work.filter(session => session.task.activity !== 'video').length, available === 240 ? 0 : 1,
+        `${date}: one source or development card per working day`);
+    }
+    const planned = week.tasks.filter(task => task.projectId === 'studio-course');
+    almostEqual(sum(planned.map(task => task.durationMinutes)) + sum(buffers.map(item => item.minutes)), 20 * 60,
+      `Week ${week.week} includes source, development, video and reserve`);
   }
-  const weekdayPractice = allSessions.filter(session => session.task.track === 'ydy' && !session.task.learningSegments?.length
-    && weekday(session.date) >= 1 && weekday(session.date) <= 5);
-  assert.ok(weekdayPractice[0].date <= '2027-03-29', 'The first ready March module must use released weekdays rather than wait until May');
-  assert.ok(sum(weekdayPractice.map(session => session.minutes)) > 180, 'Newly available weekdays actually carry more practice than the former May-only transition');
+  const reserve = studioWeeks.flatMap(week => week.studioBuffers || []);
+  assert.equal(sum(reserve.map(item => item.minutes)), data.planRhythm.studioBufferMinutes);
+  assert.equal(data.planRhythm.studioBufferMinutes, 16 * 60);
+  assert.equal(data.estimationPolicy.studioBufferHours, 16);
+  assert.deepEqual(reserve, [
+    { date: '2027-02-05', minutes: 240 }, { date: '2027-02-26', minutes: 120 },
+    { date: '2027-03-31', minutes: 120 }, { date: '2027-04-30', minutes: 240 },
+    { date: '2027-05-28', minutes: 240 }
+  ]);
+});
+
+test('the Studio route includes 34 source units, a capstone and all 30 V1 units within the weekday budget', () => {
+  assert.equal(tasks.filter(task => task.track === 'ydy').length, videos.length + 107);
+  assert.ok(tasks.every(task => !task.onDemand && !task.optional && !task.id.startsWith('edoyun-module-v1-')));
+  for (const task of videos) {
+    assert.equal(task.budget.practiceMinutes, 0);
+    assert.equal(task.budget.bufferMinutes, 0);
+    assert.ok(!task.workSessions?.length);
+    assert.deepEqual(task.steps, []);
+    assert.deepEqual(task.deliverables, []);
+  }
+  assert.equal(studio.length, 122);
+  assert.equal(studioVideos.length, 15);
+  assert.equal(sourceDays.length, 49);
+  assert.equal(developmentDays.length, 58);
+  for (const task of [...sourceDays, ...developmentDays]) {
+    assert.ok(task.studioUnits.length && task.steps.length);
+    assert.ok([...task.steps, ...task.deliverables].every(text => text.trim()));
+    assert.equal(task.budget.practiceMinutes, task.durationMinutes);
+    assert.equal(task.budget.videoMinutes, 0);
+    assert.equal(task.budget.bufferMinutes, 0);
+    almostEqual(task.durationSeconds, task.durationMinutes * 60, task.id);
+  }
+  assert.deepEqual([data.planRhythm.studioStartDate, sourceDays.at(-1).date], ['2026-12-28', '2027-03-11']);
+  assert.equal(data.planRhythm.studioSourceEndDate, sourceDays.at(-1).date);
+  assert.deepEqual([data.planRhythm.studioV1StartDate, data.planRhythm.studioV1ResumeDate, data.planRhythm.projectEndDate],
+    ['2027-02-24', '2027-03-12', '2027-05-27']);
+  almostEqual(sum(studioVideos.map(task => task.durationMinutes)) * 60, 83123, 'All Course Studio footage');
+  almostEqual(sum([...sourceDays, ...studioVideos].map(task => task.durationMinutes)), 196 * 60, 'Source includes original video');
+  assert.equal(sum(developmentDays.map(task => task.durationMinutes)), 228 * 60);
+  assert.equal(data.estimationPolicy.studioSourceHours, 196);
+  assert.equal(data.estimationPolicy.studioDevelopmentHours, 228);
+  const scope = data.projectLearningScope.find(item => item.projectId === 'studio-course');
+  assert.deepEqual([scope.sourceHours, scope.v1Hours, scope.bufferHours, scope.projectCompletionDate], [196, 228, 16, '2027-05-27']);
+
+  const steps = [], checks = [];
+  for (const [days, units] of [
+    [sourceDays, [...Array.from({ length: 34 }, (_, i) => String(i).padStart(2, '0')), '验收']],
+    [developmentDays, Array.from({ length: 30 }, (_, i) => '2.' + (i + 1))]
+  ]) {
+    const order = days.flatMap(task => task.studioUnits);
+    assert.deepEqual(order.filter((unit, i) => order[i - 1] !== unit), units);
+    for (const [i, day] of days.entries()) {
+      const tagged = day.steps.map(step => day.studioUnits.length === 1 ? [day.studioUnits[0], step] : step.split(' · '));
+      assert.deepEqual([...new Set(tagged.map(([unit]) => unit))], day.studioUnits, day.id);
+      steps.push(...tagged);
+      const ending = day.studioUnits.filter(unit => !days[i + 1]?.studioUnits.includes(unit));
+      assert.equal(day.deliverables.length, ending.length, day.id + ': one acceptance check per completed unit');
+      checks.push(...ending.map((unit, j) => [unit, day.deliverables[j]]));
+    }
+  }
+  assert.match(sourceDays.at(-1).title, /综合验收/);
+  assert.match(developmentDays.at(-1).title, /SRS/);
+  // Compare with the two unit lists before splitting them across weekdays.
+  assert.equal(steps.length, 88 + 120);
+  assert.equal(digest(steps), '18b51478ededbf0f1b303a7cac94999dd1cfdcc4071af2a6c15b2fb6a0833ac8',
+    'All source and V1 steps remain assigned to their units, including SRS setup and output experiments');
+  assert.equal(digest(checks), '3d83aa5569d3d62eaa05914e5a638b4ee7bc1a7e00b7e9d00c7d80373513cf5c',
+    'All 65 units retain their own acceptance criteria');
+});
+
+test('SRS setup and sample streaming precede source unit 30, then V1 resumes after the source capstone', () => {
+  const setup = developmentDays.filter(task => task.studioUnits.includes('2.1') || task.studioUnits.includes('2.2'));
+  assert.deepEqual(setup.map(task => task.date), ['2027-02-24', '2027-02-25', '2027-02-26', '2027-03-01']);
+  assert.equal(sum(setup.map(task => task.durationMinutes)), 14 * 60);
+  assert.ok(ancestors(setup[0]).has(sourceDays.findLast(task => task.studioUnits.includes('29')).id));
+  assert.ok(ancestors(setup[0]).has(studioVideos.find(task => task.sectionNumbers.includes(40)).id),
+    'The SRS setup lesson precedes the first V1 build');
+  const live = sourceDays.find(task => task.studioUnits.includes('30'));
+  const capstone = sourceDays.at(-1);
+  const followUp = developmentDays.slice(setup.length);
+  assert.equal(live.date, '2027-03-02');
+  assert.ok(setup.every(task => ancestors(live).has(task.id)));
+  assert.equal(capstone.date, '2027-03-11');
+  assert.equal(followUp[0].date, '2027-03-12');
+  assert.ok(followUp[0].studioUnits.includes('2.3'));
+  assert.ok(followUp.every(task => ancestors(task).has(capstone.id)));
+  assert.equal(sum(followUp.map(task => task.durationMinutes)), 214 * 60);
+  assert.equal(studio.at(-1).date, '2027-05-27');
+  assert.match(studio.at(-1).deliverables.join(' '), /兼容性/);
 });
 
 test('phases and weekly labels follow session dates and interview preparation starts after required learning', () => {
@@ -1093,99 +1120,144 @@ test('phases and weekly labels follow session dates and interview preparation st
   }
   assert.deepEqual(covered, data.weeks.map(week => week.week));
   const coursePhase = data.planPhases.find(phase => phase.id === 'courses');
-  assert.equal(coursePhase.end, '2027-05-23');
+  assert.equal(coursePhase.end, '2027-05-30');
   const lastLearning = learning.map(endDate).sort().at(-1);
   assert.ok(preparation.every(task => task.date > lastLearning));
   assert.equal(data.planRhythm.learningCompletionDate, lastLearning);
   const careerPhase = data.planPhases.find(phase => phase.id === 'career');
-  assert.equal(careerPhase.startWeek, 34);
-  assert.equal(careerPhase.endWeek, 36);
-  assert.equal(careerPhase.start, '2027-05-24');
+  assert.equal(careerPhase.startWeek, 35);
+  assert.equal(careerPhase.endWeek, 37);
+  assert.equal(careerPhase.start, '2027-05-31');
   assert.equal(careerPhase.openEnded, true);
   assert.equal(careerPhase.countLabel, '按进度推进');
-  assert.equal(careerPhase.end, '2027-06-13');
-  assert.equal(data.weeks.length, 36);
-  assert.equal(tasks.length, 208);
-  assert.equal(required.length, 207);
-  assert.equal(learning.length, 184);
-  assert.equal(workflow.preparationStartDate, '2027-05-24');
+  assert.equal(careerPhase.end, '2027-06-20');
+  assert.equal(data.weeks.length, 37);
+  assert.equal(tasks.length, 267);
+  assert.equal(required.length, 267);
+  assert.equal(learning.length, 244);
+  assert.equal(workflow.preparationStartDate, '2027-05-31');
   assert.equal(workflow.preparationCompletionDate, preparation.map(endDate).sort().at(-1),
     'Workflow metadata follows the actual final material session');
 });
 
-test('the server curriculum contains the approved sources and covers every original second in forty-minute weekdays', () => {
-  assert.equal(zeroVoice.length, 122);
-  assert.equal(data.courseCatalog.length, 117);
-  assert.deepEqual(data.courseCatalog.map(lesson => [lesson.sourceIndex, lesson.title, lesson.durationSeconds])
-    .sort((a, b) => a[0] - b[0]), EXPECTED_ZERO_VOICE);
-  assert.equal(sum(data.courseCatalog.map(lesson => lesson.durationSeconds)), 292533);
+test('all 84 Zero Voice segments move to 24 Saturdays with uninterrupted playback and a timed review', () => {
+  const remaining = zeroVoice.slice(23);
+  assert.equal(remaining.length, 84);
+  assert.equal(remaining.at(-1).date, '2027-05-29');
+  assert.equal(data.planRhythm.zeroVoiceCompletionDate, remaining.at(-1).date);
+
+  const saturdays = [...new Set(remaining.map(task => task.date))];
+  assert.deepEqual(saturdays, Array.from({ length: 24 }, (_, i) => isoDate(Date.UTC(2026, 11, 19 + i * 7))));
+  assert.deepEqual(data.zeroVoiceCurriculum.weekdays, [6]);
+  assert.equal(data.zeroVoiceCurriculum.maxDailyMinutes, 160);
+
+  // Directory row numbers and shorter days come from the approved workbook, independent of the embedded schedule.
+  const stages = [
+    ['A', 36, 84280, [69, 133, 135, 136, 137, 70, 71, 72, 73, 74, 79, 94, 253, 254, 255, 256, 257, 258, 259,
+      287, 288, 289, 290, 143, 193, 139, 140, 260, 261, 262, 263, 264]],
+    ['B', 18, 42298, [150, 151, 152, 153, 154, 155, 156, 157, 158, 308, 309, 274, 275, 276, 277, 278, 279, 280, 281]],
+    ['C', 15, 34272, [171, 172, 174, 175, 176, 177, 180, 181, 195, 196, 197, 202, 203, 285, 286,
+      291, 294, 295, 296, 297, 301, 302, 303, 304, 305, 183, 184, 185, 186, 187]],
+    ['D', 15, 33937, [307, 355, 356, 357, 358]]
+  ];
+  const sources = new Map(data.courseCatalog.map(lesson => [lesson.id, lesson.sourceIndex]));
+  const shortDays = { 35: 1340, 36: 1340, 54: 1498, 68: 1536, 69: 1536, 71: 2202, 78: 547, 84: 2388 };
+  assert.deepEqual(data.zeroVoiceCurriculum.stages.map(stage => stage.id), stages.map(([id]) => id));
+  let offset = 0;
+  for (const [stage, days, seconds, indices] of stages) {
+    const batch = remaining.slice(offset, offset + days);
+    const summary = data.zeroVoiceCurriculum.stages.find(item => item.id === stage);
+    assert.deepEqual([summary.startDay, summary.endDay, summary.startDate, summary.endDate],
+      [offset + 1, offset + days, batch[0].date, batch.at(-1).date]);
+    const segments = batch.flatMap(task => task.learningSegments);
+    const order = segments.map(segment => sources.get(segment.sectionId));
+    assert.deepEqual(order.filter((id, index) => order[index - 1] !== id), indices, stage);
+    for (const [i, segment] of segments.entries()) {
+      if (i && order[i] === order[i - 1]) {
+        assert.equal(segment.startSecond, segments[i - 1].endSecond, 'Split videos continue at the preceding stop');
+      }
+    }
+    assert.equal(sum(segments.map(s => s.endSecond - s.startSecond)), seconds, stage);
+    for (const task of batch) {
+      const day = ++offset;
+      assert.equal(task.day, '周六');
+      assert.equal(weekday(task.date), 6);
+      assert.equal(task.studyDay, day);
+      assert.equal(task.studyStage, stage);
+      assert.match(task.id, /^ls-cs-v3-/);
+      const review = day === 78 ? 30 : 0;
+      const video = shortDays[day] ?? 2400;
+      assert.equal(task.reviewMinutes ?? 0, review);
+      assert.equal(task.budget.practiceMinutes, review);
+      almostEqual(task.budget.videoMinutes, video / 60, 'Only the video portion is watchable');
+      assert.equal(task.durationSeconds, video + review * 60);
+    }
+  }
+  assert.deepEqual(remaining[0].learningSegments.map(s => [sources.get(s.sectionId), s.startSecond, s.endSecond]),
+    [[69, 6496, 6977], [133, 0, 1270], [135, 1295, 1944]], 'Resume FFmpeg 6.0, RTMP setup and publishing without revisiting #123');
+  assert.equal(remaining[69].date, '2027-05-01');
+  assert.equal(remaining[77].date, '2027-05-22');
+  assert.deepEqual(remaining[77].steps.map(step => parseInt(step, 10)), [5, 15, 10],
+    'The playback review has a timed baseline, comparison and conclusion');
+  assert.equal(sum(remaining.map(task => task.durationSeconds)), 194787 + 1800);
+});
+
+test('the selected catalog is covered exactly once across retained and newly scheduled playback intervals', () => {
+  assert.equal(zeroVoice.length, 107);
+  assert.equal(data.courseCatalog.length, 98);
+  assert.deepEqual(data.courseCatalog.map(lesson => [lesson.sourceIndex, lesson.title.trim(), lesson.durationSeconds])
+    .sort((a, b) => a[0] - b[0]), EXPECTED_ZERO_VOICE.map(([index, title, seconds]) => [index, title.trim(), seconds]));
+  assert.equal(sum(data.courseCatalog.map(lesson => lesson.durationSeconds)), 249987);
   assert.equal(zeroVoice[0].date, '2026-10-05');
-  assert.equal(zeroVoice.at(-1).date, '2027-03-23');
-  assert.equal(data.planRhythm.zeroVoiceCompletionDate, zeroVoice.at(-1).date);
-  assert.deepEqual(zeroVoice.map(task => task.durationSeconds), [...Array(121).fill(2400), 2133]);
-  const covered = new Map(), order = [];
+  const catalog = new Map(data.courseCatalog.map(lesson => [lesson.id, lesson]));
+  const covered = new Map(data.courseCatalog.map(lesson => [lesson.id, []]));
   let previousDate = '';
   for (const task of zeroVoice) {
-    assert.match(task.id, /^ls-module-v2-/);
     assert.equal(task.optional, undefined);
-    assert.ok(weekday(task.date) >= 1 && weekday(task.date) <= 5);
-    assert.ok(task.date > previousDate);
+    if (!task.studyDay) assert.ok(weekday(task.date) >= 1 && weekday(task.date) <= 5);
+    assert.ok(task.date >= previousDate);
     previousDate = task.date;
-    assert.equal(sum(task.learningSegments.map(segment => segment.endSecond - segment.startSecond)), task.durationSeconds);
-    almostEqual(sum(task.segments.map(segment => segment.endMinute - segment.startMinute)), task.durationMinutes, 'Canonical minute ranges agree with exact-second footage');
-    for (const segment of task.learningSegments) {
-      const lesson = data.courseCatalog.find(item => item.id === segment.sectionId);
+    assert.equal(task.segments.length, task.learningSegments.length);
+    assert.deepEqual(task.curriculumModuleIds, [...new Set(task.learningSegments.map(s => catalog.get(s.sectionId).moduleId))]);
+    for (const [index, segment] of task.learningSegments.entries()) {
+      const lesson = catalog.get(segment.sectionId);
       assert.ok(lesson);
       assert.equal(segment.title, lesson.title);
       assert.equal(segment.totalSeconds, lesson.durationSeconds);
       assert.ok(Number.isInteger(segment.startSecond) && Number.isInteger(segment.endSecond));
-      assert.equal(segment.startSecond, covered.get(segment.sectionId) || 0, 'No required footage is skipped or repeated');
-      assert.ok(segment.endSecond > segment.startSecond && segment.endSecond <= segment.totalSeconds);
-      if (!covered.has(segment.sectionId)) order.push(segment.sectionId);
-      covered.set(segment.sectionId, segment.endSecond);
+      assert.ok(segment.startSecond >= 0 && segment.endSecond > segment.startSecond && segment.endSecond <= segment.totalSeconds);
+      const legacy = task.segments[index];
+      assert.equal(legacy.lessonId, segment.sectionId);
+      almostEqual(legacy.startMinute * 60, segment.startSecond, 'Start agrees with minute range');
+      almostEqual(legacy.endMinute * 60, segment.endSecond, 'End agrees with minute range');
+      covered.get(segment.sectionId).push(segment);
     }
   }
-  assert.deepEqual(order, data.courseCatalog.map(lesson => lesson.id));
-  for (const lesson of data.courseCatalog) assert.equal(covered.get(lesson.id), lesson.durationSeconds);
-  assert.equal(sum([...covered.values()]), 292533);
-  const sourceOrder = data.courseCatalog.map(lesson => lesson.sourceIndex);
-  assert.ok(sourceOrder.indexOf(69) < sourceOrder.indexOf(135), 'Required encoding and newer FLV muxing precede the RTMP publisher implementation');
-  assert.ok(sourceOrder.indexOf(158) < sourceOrder.indexOf(274), 'RTP/RTSP/RTCP precedes ZLM server source');
-  assert.deepEqual(sourceOrder.filter(index => [271, 272, 273].includes(index)), [271, 273, 272], 'HLS lessons 154, 155, 156 follow their actual numbered order');
+  // The retained RTMP setup session watched the tail first. Validate by source time, not by scheduled date.
+  for (const lesson of data.courseCatalog) {
+    let position = 0;
+    for (const range of covered.get(lesson.id).sort((a, b) => a.startSecond - b.startSecond)) {
+      assert.equal(range.startSecond, position, lesson.id + ': no footage is skipped or repeated');
+      position = range.endSecond;
+    }
+    assert.equal(position, lesson.durationSeconds, lesson.id);
+  }
   const firstSrs = zeroVoice.find(task => task.learningSegments.some(segment => segment.sectionId === 'ls-source-253'));
-  assert.equal(firstSrs.date, '2026-12-11');
-  assert.ok(firstSrs.date < data.projectLearningScope.find(scope => scope.projectId === 'yunzhujiao').practiceCompletionDate);
-  for (const task of tasks) assert.ok(!(task.prerequisiteTaskIds || []).some(id => id.startsWith('ls40-')));
+  assert.ok(firstSrs.date < developmentDays[0].date, 'SRS material precedes V1 development');
   assert.ok(!data.courseCatalog.some(lesson => /4[.]2版本|ffplay|Android|MESH|P2P框架|C\+\+Native|WebRTC-peerconnection客户端/.test(lesson.title)));
   assert.ok(!tasks.some(task => task.optionalKind === 'version-reference'));
   assert.equal(data.courseCatalog.filter(lesson => /6[.]0版本/.test(lesson.title)).length, 1);
-  assert.equal(data.courseCatalog.find(lesson => lesson.sourceIndex === 69).durationSeconds, 6977);
-  const expectedModules = [
-    ['media-api', [57, 58, 59, 60, 61, 62]],
-    ['codec-flv', [63, 64, 65, 66, 67, 69]],
-    ['studio-media', [70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83]],
-    ['rtmp', [133, 134, 135, 136, 137]],
-    ['hls-protocol', [138, 139, 140, 141, 142, 143, 146, 147]],
-    ['srs-core', [253, 254, 255, 256, 257, 258, 259, 260, 261, 262]],
-    ['srs-distribution', [263, 264, 265, 266, 267, 268, 269, 270, 271, 273, 272]],
-    ['rtsp-rtp', [150, 151, 152, 153, 154, 155, 156, 157, 158]],
-    ['zlm', [274, 275, 276, 277, 278, 279, 280, 281]],
-    ['rtc-primer', [171, 172, 174, 175, 176, 177, 180, 181, 194, 195, 196, 197, 202, 203]],
-    ['srs-rtc', [285, 286, 287, 288, 289, 290, 291, 292, 293, 294, 295, 296, 297, 298, 299, 300, 301, 302, 303, 304, 305, 307]],
-    ['whip-whep', [355, 356, 357, 358]]
-  ];
-  assert.deepEqual(sourceOrder, expectedModules.flatMap(([, indices]) => indices),
-    'Only whole modules move; retained lessons follow their original internal order except the corrected HLS numbering');
   const configured = data.zeroVoiceCurriculum;
-  assert.deepEqual(configured.modules.map(module => [module.id, module.sourceIds]), expectedModules.map(([id, indices]) =>
-    [id, indices.map(index => `ls-source-${String(index).padStart(3, '0')}`)]));
-  assert.equal(configured.videoSeconds, 292533);
-  assert.deepEqual(configured.modules.flatMap(module => module.sourceIds), order);
+  assert.equal(configured.sourceCount, catalog.size);
+  assert.equal(configured.sessionCount, zeroVoice.length);
+  assert.equal(configured.completionDate, zeroVoice.at(-1).date);
+  assert.equal(configured.videoSeconds, 249987);
+  assert.deepEqual(configured.modules.flatMap(module => module.sourceIds), [...catalog.keys()]);
   for (const module of configured.modules) {
     const viewed = zeroVoice.filter(task => task.learningSegments.some(segment => module.sourceIds.includes(segment.sectionId)));
     assert.equal(module.startDate, viewed[0].date);
     assert.equal(module.endDate, viewed.at(-1).date);
-    assert.equal(module.seconds, sum(data.courseCatalog.filter(lesson => module.sourceIds.includes(lesson.id)).map(lesson => lesson.durationSeconds)));
+    assert.equal(module.seconds, sum(module.sourceIds.map(id => catalog.get(id).durationSeconds)));
   }
 });
 
@@ -1210,41 +1282,71 @@ test('all 156 former daily sessions and 207 split lessons retain exact independe
   for (const id of RETIRED_FLV_IDS) assert.equal((data.legacyZeroVoiceVideoRanges[id] || []).length, 0, 'The old version cannot credit the newer video');
 });
 
-test('the preceding 122 server sessions retain their exact native ranges and never rewrite the earlier migration sources', () => {
+test('the 23 completed sessions stay active and both prior generations retain exact archive snapshots', () => {
   const preceding = data.legacyVideoTasks.filter(task => task.id.startsWith('ls-server-v1-'));
-  assert.equal(data.legacyVideoTasks.length, 322);
+  assert.equal(data.legacyVideoTasks.length, 421 + 12);
   assert.equal(preceding.length, 122);
   assert.equal(digest(preceding), 'd75f64558a172475ff05d7616688bffc3dd6651cee168d0115d2866ac8b6acd7',
     'The complete prior task objects preserve their dates, titles, ranges, budgets and historical links');
   assert.ok(preceding.every(task => !byId.has(task.id)), 'Earlier native tasks remain archive sources rather than active duplicates');
-  assert.deepEqual(Object.keys(data.legacyZeroVoiceVideoGenerations).sort(), preceding.map(task => task.id).sort());
-  assert.ok(Object.values(data.legacyZeroVoiceVideoGenerations).every(generation => generation === 2));
+  const retained = zeroVoice.slice(0, 23);
+  const retired = data.legacyVideoTasks.filter(task => task.id.startsWith('ls-module-v2-'));
+  assert.equal(digest(retained), '03e621872d1aa5deb105a3bb6e7fb03f74beaaea2b0df17c5a130c53d773afd8',
+    'The 23 completed sessions retain their original IDs, dates and playback ranges');
+  assert.equal(retired.length, 99);
+  assert.equal(digest(retired), '99d54b988e4dd52b67a809c9d947f3dd7f649017d7d4486c605176c4972d5a28',
+    'Only the remaining 99 sessions move intact to the archive');
+  assert.ok(retired.every(task => !byId.has(task.id)));
+  assert.deepEqual(data.legacyZeroVoiceVideoGenerations, Object.fromEntries([
+    ...preceding.map(task => [task.id, 2]), ...retired.map(task => [task.id, 3])
+  ]));
   assert.equal(digest(data.legacyZeroVoiceVideoRanges), '7f7be3b8bbaa86c3092e0a95e47eb2c147b735ef09fa1db73ab9d1df68cd5f4d',
     'Reordering modules leaves all 154 earliest raw-stop mappings unchanged');
 });
 
-test('module reordering preserves every non-Zero-Voice task, date, source scope and teacher workflow', () => {
-  const nonLs = tasks.filter(task => task.track !== 'ls').map(task => Object.fromEntries(Object.entries(task)
-    .filter(([key]) => key !== 'prerequisiteTaskIds')));
-  assert.equal(digest(nonLs), '824ef9fa6cc5b65122db426a73d5b0f89f8b525563705727179a4af59d6e2df4',
-    'Only current Zero Voice prerequisite IDs may change outside the reordered curriculum');
-  assert.equal(digest(data.projectLearningScope), 'df0454ce62eac36110408737f5ac41f0a64d3c6e1950c1cc9e0d1ce252f94e0b');
-  assert.equal(digest(data.careerWorkflow), 'dc8d6ad263a0f98ae0098392f6d199a0e31416aba85ec127c38495062f8dbd13');
-  for (const task of tasks) assert.ok(!(task.prerequisiteTaskIds || []).some(id => id.startsWith('ls-server-v1-')),
-    'Archived native session IDs cannot remain current learning prerequisites');
+test('Zero Voice and career retain their dates, playback, budgets and revised guidance', () => {
+  assert.equal(digest(zeroVoice), 'a4e0ac4de43c0d75837507c1d63daf7d8f48d00dfd7d52a4f7243b2b7dd6bec7',
+    'All 107 Zero Voice sessions include the revised WHIP/WHEP examples and timed review');
+  assert.equal(digest(reviews.map(({ prerequisiteTaskIds, ...task }) => task)),
+    '67f993a2525530238f56c37d0e6d5d9c7c3b72c04e8a2abb4c9d09bef5678109',
+    'Keep the dated project sessions, skill sessions and relative interviews with the new V1 material');
+  const { preparationStartDate, preparationCompletionDate, ...workflowContent } = workflow;
+  assert.deepEqual([preparationStartDate, preparationCompletionDate], ['2027-05-31', '2027-06-17']);
+  assert.equal(digest(workflowContent), 'b56d5affbeda086d2c05c1c5e5583ceb59fcbb4c5451530415205cb7fa64e368');
+  const retiredIds = new Set([...data.legacyVideoTasks, ...data.legacyReferenceTasks].map(task => task.id));
+  for (const task of tasks) assert.ok(!(task.prerequisiteTaskIds || []).some(id => retiredIds.has(id)),
+    'Archived videos and practice sessions cannot remain current learning prerequisites');
 });
 
-test('all 165 Edoyun videos retain their catalog order, exact seconds and original viewing dates', () => {
+test('the previous Studio schedule is intact for playback migration and historical work lookup', () => {
+  assert.equal(previousStudioVideos.length, 12);
+  assert.ok(previousStudioVideos.every(task => task.generation === 3));
+  assert.equal(digest(previousStudioVideos.map(({ generation, ...task }) => task)),
+    'e96cf836563e97dca83584864ec1a136abc341fc21f113098bc137337a3cac63',
+    'Generation 3 has the original two-hour cards, including split sections and prerequisite IDs');
+  assert.equal(previousStudioWork.length, 110);
+  assert.equal(digest(previousStudioWork), 'dd2f5c6b876a624cddfde3ca62e93679d6c5580276f19a0fb92681d5d7802d50');
+  for (const task of [...previousStudioVideos, ...previousStudioWork]) assert.ok(!byId.has(task.id), task.id);
+  assert.ok(studio.every(task => !task.practiceParts), 'Rewritten work cannot inherit completion from a former day');
+  for (const task of [...sourceDays, ...developmentDays]) {
+    const matching = previousStudioWork.filter(prior => prior.activity === task.activity &&
+      prior.studioUnits.some(unit => task.studioUnits.includes(unit)));
+    assert.deepEqual(task.historicalTaskIds, matching.map(prior => prior.id), task.id);
+  }
+  assert.deepEqual(new Set(studio.flatMap(task => task.historicalTaskIds || [])), new Set(previousStudioWork.map(task => task.id)),
+    'All 110 day records are reachable from the corresponding units');
+});
+
+test('all 165 Edoyun videos retain their source IDs and every playback second across the new sessions', () => {
   assert.equal(expectedSections.size, 165);
-  assert.equal(videos.length, 27);
-  assert.equal(digest(videos.map(task => [task.id, task.date, task.durationMinutes, task.learningSegments])),
-    'a2dda6b8a3983f81d8b518c73306482a1d495c8b8c110d48b9a057b180c06354',
-    'The genuine original video sessions keep every ID, date, duration and exact playback interval');
-  const covered = new Map(), order = [];
+  assert.equal(videos.length, 30);
+  assert.equal(digest([...yibo, ...cloud]), '6a737ca0402bdbab7e49c19b3dce8937262b37d3deddf5b662b1cd84f18f7f83',
+    'All 15 Yibo and Cloud sessions retain dates, IDs and playback ranges');
+  const covered = new Map();
   for (const task of videos) {
     assert.equal(task.track, 'ydy');
     assert.equal(task.activity, 'video');
-    assert.equal(weekday(task.date), 6);
+    if (task.projectId === 'studio-course') assert.ok(weekday(task.date) >= 1 && weekday(task.date) <= 5);
     for (const segment of task.learningSegments) {
       const reference = expectedSections.get(String(segment.sectionId));
       assert.ok(reference);
@@ -1255,151 +1357,151 @@ test('all 165 Edoyun videos retain their catalog order, exact seconds and origin
       assert.ok(Number.isInteger(segment.startSecond) && Number.isInteger(segment.endSecond));
       assert.equal(segment.startSecond, covered.get(String(segment.sectionId)) || 0);
       assert.ok(segment.endSecond > segment.startSecond && segment.endSecond <= reference.seconds);
-      if (!covered.has(String(segment.sectionId))) order.push(String(segment.sectionId));
       covered.set(String(segment.sectionId), segment.endSecond);
     }
   }
-  assert.deepEqual(order, [...expectedSections.keys()]);
+  assert.deepEqual(new Set(covered.keys()), new Set(expectedSections.keys()));
   for (const [id, reference] of expectedSections) assert.equal(covered.get(id), reference.seconds);
   assert.equal(sum([...covered.values()]), 303529);
   assert.deepEqual(data.projectLearningScope.map(scope => [scope.projectId, scope.startWeek, scope.endWeek, scope.videoCompletionDate]), [
-    ['yibo', 1, 6, '2026-11-14'], ['yunzhujiao', 9, 17, '2027-01-30'], ['studio-course', 20, 31, '2027-05-08']
+    ['yibo', 1, 6, '2026-11-14'], ['yunzhujiao', 9, 12, '2026-12-24'], ['studio-course', 13, 34, '2027-03-04']
   ]);
-  assert.equal(data.planRhythm.edoyunVideoCompletionDate, '2027-05-08');
+  assert.equal(data.planRhythm.edoyunVideoCompletionDate, '2027-03-04');
   assert.deepEqual(videos.filter(task => task.projectId === 'yibo').map(task => task.date),
     ['2026-10-10', '2026-10-17', '2026-10-24', '2026-10-31', '2026-11-07', '2026-11-14']);
 });
 
-test('course practice covers every original section with complete modules and honest integer estimates', () => {
-  assert.equal(practice.length, 35);
-  assert.equal(digest(practice.map(curriculumContent)), '9e8089016022a53cf4d315b43c754dbf667eb062f2ed8b493e96366448dc9d69',
-    'All 35 practice modules retain their content, duration, source sections, estimates and outputs while their sessions move');
-  const covered = new Set();
-  const finalVideoBySection = new Map();
-  for (const task of videos) for (const section of task.learningSegments)
-    if (section.endSecond === section.totalSeconds) finalVideoBySection.set(String(section.sectionId), task);
-  for (const task of practice) {
-    assert.ok(Number.isInteger(task.durationMinutes) && task.durationMinutes % 30 === 0,
-      'Practice uses task-based half-hour estimates rather than second-precise residual video budgets');
-    assert.ok(task.estimateBasis?.trim() && /初估|estimate/.test(task.estimateKind || task.estimateBasis));
-    assert.ok(!task.practiceParts?.length, 'New modules do not inherit arbitrary equal thirds of retired practice');
-    assert.ok(task.sourceSectionIds.length && task.sourceSections.length);
-    assert.deepEqual(task.sourceSectionIds, task.sourceSections.map(section => section.sectionId));
-    for (const section of task.sourceSections) {
-      const id = String(section.sectionId), video = finalVideoBySection.get(id);
-      assert.ok(expectedSections.has(id));
-      covered.add(id);
-      assert.ok(video && task.date >= video.date, `${task.id}: practice cannot precede its fully viewed section`);
-      assert.equal(section.videoCompletionDate, video.date);
-      assert.equal(section.videoTaskId, video.id);
-      assert.ok(ancestors(task).has(video.id), `${task.id}: source viewing is a real prerequisite`);
-    }
-    assert.ok(task.steps.length >= 2 && task.deliverables.length);
-    assert.ok(task.workSessions.length);
-  }
-  assert.deepEqual([...covered].sort(), [...expectedSections.keys()].sort());
-  assert.ok(practice.some(task => task.workSessions.length > 1), 'A module can continue across sessions without duplicating its output requirement');
-});
-
-test('Yibo practice includes both database adapters, the actual business path and final project validation', () => {
-  const text = suffix => {
-    const task = byId.get(`edoyun-module-v1-yibo-${suffix}`);
-    assert.ok(task);
-    return [...task.steps, ...task.deliverables].join(' ');
-  };
-  assert.match(text('sqlite'), /SQLite.*持久化|持久化.*SQLite/);
-  assert.match(text('mysql'), /MySQL.*读写/);
-  assert.match(text('business'), /HTTP.*数据库.*加密/);
-  assert.match(text('business'), /同一次请求|属于同一次/);
-  assert.match(text('selftest'), /完整Linux服务|完整.*服务/);
-  assert.match(text('selftest'), /干净目录.*55节/);
-  assert.match(text('selftest'), /核心功能未通过.*阻塞/);
-});
-
-test('Cloud practice requires audio and video end to end, real load allocation and an executed remote command', () => {
-  const text = suffix => {
-    const task = byId.get(`edoyun-module-v1-yunzhujiao-${suffix}`);
-    assert.ok(task);
-    return [...task.steps, ...task.deliverables].join(' ');
-  };
-  assert.match(text('environment-codecs'), /视频编码\/解码.*音频编码\/解码/);
-  assert.match(text('load-balancer'), /两个节点.*不可用节点/);
-  assert.match(text('client-push-pull'), /音频和视频解码\/渲染/);
-  assert.match(text('client-push-pull'), /既有声音又有画面/);
-  assert.match(text('remote-managers'), /发送端.*信令.*目标客户端.*实际状态变化或回执/);
-  assert.match(text('package-selftest'), /登录→负载分配→音视频推流→拉流播放→一条远程指令→停止退出/);
-});
-
-test('Studio practice proves the original visible features and keeps hardware or external-service limits truthful', () => {
-  const text = suffix => {
-    const task = byId.get(`edoyun-module-v1-studio-course-${suffix}`);
-    assert.ok(task);
-    return [...task.steps, ...task.deliverables].join(' ');
-  };
-  assert.match(text('environment-qt'), /Windows.*阻塞/);
-  assert.match(text('winrt-camera'), /实际获取连续画面/);
-  assert.match(text('wasapi-buffer'), /麦克风.*系统回环/);
-  assert.match(text('mix-sync'), /双路混音|两路.*混音/);
-  assert.match(text('yunet-effects'), /人脸\/无人脸.*YuNet/);
-  assert.match(text('yunet-effects'), /可见.*特效|特效开关对照/);
-  assert.match(text('scene-editing'), /至少两个真实源.*Z序/);
-  assert.match(text('scene-editing'), /JSON.*关闭重开/);
-  assert.match(text('ai-hook'), /关闭\/重新启用Hook/);
-  assert.match(text('cuda-compare'), /CPU功能.*CUDA不可测/);
-  assert.match(text('selftest-handoff'), /采集→混音\/转换→编码→直播与录制→文件完整解码/);
-  assert.match(text('selftest-handoff'), /未验证云同步\/CUDA优化/);
-});
-
-test('each practice output belongs to its full module instead of being copied into a preparation-only slice', () => {
-  const outputs = new Map();
-  for (const task of practice) for (const output of task.deliverables) {
-    assert.ok(!outputs.has(output), `${task.id}: a second task cannot require the same full-module output`);
-    outputs.set(output, task.id);
-  }
-  const cloud = byId.get('edoyun-module-v1-yunzhujiao-environment-codecs');
-  assert.match(cloud.steps.join(' '), /编.*解码|编码\/解码/);
-  assert.match(cloud.deliverables.join(' '), /编解码结果/);
-  const cuda = byId.get('edoyun-module-v1-studio-course-cuda-compare');
-  assert.match(cuda.steps.join(' '), /实际跑通CPU功能/);
-  assert.match(cuda.deliverables.join(' '), /CPU可运行结果/);
-  assert.ok(!tasks.some(task => /^ydy-practice-v[234]-/.test(task.id)), 'Retired partial-module slices are history only');
-});
-
-test('Edoyun projects stay strictly serial through their final required practice and acceptance', () => {
-  const ordered = ['yibo', 'yunzhujiao', 'studio-course'];
-  for (let index = 1; index < ordered.length; index++) {
-    const previous = required.filter(task => task.projectId === ordered[index - 1]);
-    const next = required.filter(task => task.projectId === ordered[index]);
-    const finalDate = previous.map(endDate).sort().at(-1);
-    assert.ok(next.every(task => task.date > finalDate), 'No course project begins before prior project sessions finish');
-    for (const task of next) {
-      const needed = ancestors(task);
-      for (const prerequisite of previous)
-        assert.ok(needed.has(prerequisite.id), `${task.id}: actual previous project completion is required`);
+test('Studio videos precede their matching units and display original catalog numbers after regrouping', () => {
+  // The catalog and the code route have different orders. A split lesson keeps the same catalog number.
+  const groups = [
+    ['1–8', '00', 7200], ['8–13', '01', 7200], ['13–14、44–47', '03', 6425],
+    ['21–24', '06', 5760], ['24–25', '10', 5561], ['15–16', '13', 6960], ['16–18', '14', 6775],
+    ['26–29', '18', 5340], ['29–32', '19', 4901], ['33–35', '22', 7200], ['19–20', '23', 6625],
+    ['35–37', '24', 7145], ['38–39', '25', 2153], ['40–42', '27', 2303], ['43、48', '31', 1575]
+  ];
+  const originals = new Map(previousStudioVideos.flatMap(task => task.learningSegments.map(part => [part.sectionId, part])));
+  const catalog = EXPECTED_COURSES[2].sections;
+  assert.equal(studioVideos.length, groups.length);
+  for (const [i, task] of studioVideos.entries()) {
+    const [label, unit, seconds] = groups[i];
+    almostEqual(task.durationMinutes * 60, seconds, task.id);
+    const firstUse = sourceDays.find(day => day.studioUnits.includes(unit));
+    assert.ok(ancestors(firstUse).has(task.id), task.id + ': precedes source unit ' + unit);
+    assert.equal(task.summary, `第 ${i + 1}/15 次 · 原课第 ${label} 节（共 48 节）`);
+    const numbers = label.split('、').flatMap(group => {
+      const [first, last = first] = group.split('–').map(Number);
+      return Array.from({ length: last - first + 1 }, (_, offset) => first + offset);
+    });
+    assert.deepEqual(task.sectionNumbers, numbers);
+    assert.deepEqual(task.learningSegments.map(part => part.sectionId), numbers.map(number => catalog[number - 1][0]));
+    for (const segment of task.learningSegments) {
+      const original = originals.get(segment.sectionId);
+      assert.equal(segment.chapterTitle, original.chapterTitle);
+      assert.equal(segment.title, original.title);
     }
   }
-  const finalCourse = byId.get('edoyun-module-v1-studio-course-selftest-handoff');
-  assert.ok(endDate(finalCourse) <= '2027-05-31');
-  assert.equal(endDate(finalCourse), data.planRhythm.courseWrapUpDate);
-  assert.equal(endDate(finalCourse), data.planRhythm.practiceCompletionDate);
+});
+
+test('project section numbers count a split video once and preserve distinct source IDs sharing one printed number', () => {
+  for (const [index, scope] of data.projectLearningScope.entries()) {
+    const project = videos.filter(task => task.projectId === scope.projectId);
+    const segments = project.flatMap(task => task.learningSegments);
+    const starts = segments.filter(segment => segment.startSecond === 0);
+    assert.equal(starts.length, scope.sectionCount);
+    const sectionOrder = new Map(EXPECTED_COURSES[index].sections.map(([id], i) => [id, i + 1]));
+    if (scope.projectId === 'studio-course') {
+      assert.deepEqual(new Set(starts.map(segment => segment.sectionId)), new Set(sectionOrder.keys()));
+      continue;
+    }
+    assert.deepEqual(starts.map(segment => segment.sectionId), [...sectionOrder.keys()]);
+    for (const [i, task] of project.entries()) {
+      const first = sectionOrder.get(task.learningSegments[0].sectionId);
+      const last = sectionOrder.get(task.learningSegments.at(-1).sectionId);
+      const range = first === last ? String(first) : `${first}–${last}`;
+      assert.equal(task.summary, `第 ${i + 1}/${project.length} 次 · 第 ${range} 节（共 ${starts.length} 节）`);
+    }
+    if (scope.projectId === 'yunzhujiao') {
+      const repeated = starts.filter(segment => /^10\.1\s/.test(segment.title));
+      assert.deepEqual(repeated.map(segment => [segment.sectionId, sectionOrder.get(segment.sectionId)]),
+        [[4099, 60], [3820, 62]], 'Both Cloud lessons titled 10.1 survive');
+    }
+  }
+});
+
+test('all 35 practice modules and the on-demand reserve retain exact dates, budgets, steps and dependencies only in history', () => {
+  assert.equal(retiredPractice.length, 36);
+  assert.equal(digest(retiredPractice), 'a24831d5b5145a46a2b5733694ae904f4d9c9207fdca1fb93d35dce40488dad7');
+  assert.deepEqual(retiredPractice.filter(task => task.optional).map(task => task.id), ['edoyun-module-v1-optional-remediation']);
+  assert.equal(sum(retiredPractice.filter(task => !task.optional).map(task => task.durationMinutes)), 6210);
+  const retired = new Set(retiredPractice.map(task => task.id));
+  assert.ok(retiredPractice.every(task => !byId.has(task.id)));
+  assert.ok(data.milestones.every(goal => goal.taskIds.every(id => !retired.has(id))));
+  assert.ok(tasks.every(task => !(task.historicalTaskIds || []).some(id => retired.has(id))),
+    'A saved practice result cannot grant completion to a video or career task');
+});
+
+test('Yibo completion is a milestone confirmation and Cloud starts independently of individual Yibo check-ins', () => {
+  assert.equal(digest(yibo), 'bc7bc853044f958a1259c190dc1cd97c565f3f442ae6a1f1b867a98800c7c3e8',
+    'All six original Yibo video tasks remain intact without fabricated check-ins');
+  assert.deepEqual(data.milestones.filter(goal => goal.confirmedAt).map(goal => [goal.id, goal.confirmedAt]),
+    [['yibo', '2026-12-12']]);
+  const cloudScope = data.projectLearningScope.find(scope => scope.projectId === 'yunzhujiao');
+  assert.deepEqual(cloudScope.prerequisiteProjectIds, []);
+  assert.ok(!cloudScope.projectStartAfterDate);
+  assert.deepEqual(cloud[0].prerequisiteTaskIds, []);
+  for (const chain of [yibo, [...cloud, ...studio]]) {
+    for (const [i, task] of chain.entries())
+      assert.deepEqual(task.prerequisiteTaskIds, i ? [chain[i - 1].id] : [], task.id);
+  }
+});
+
+test('each project owns all its videos and Studio continues through the final V1 regression', () => {
+  assert.deepEqual(data.projectLearningScope.map(scope => [scope.courseVersionId, scope.sectionCount, scope.videoSeconds]),
+    [[28, 55, 92639], [37, 62, 127767], [44, 48, 83123]]);
+  for (const [index, scope] of data.projectLearningScope.entries()) {
+    const project = videos.filter(task => task.projectId === scope.projectId);
+    if (scope.projectId === 'studio-course') {
+      assert.deepEqual(scope.prerequisiteProjectIds, ['yunzhujiao']);
+      assert.equal(scope.projectStartAfterDate, data.projectLearningScope[index - 1].videoCompletionDate);
+    }
+    assert.equal(scope.videoStartDate, project[0].date);
+    assert.equal(scope.videoCompletionDate, project.at(-1).date);
+    assert.ok(project.every(task => task.courseVersionId === scope.courseVersionId));
+    assert.equal(scope.practiceModuleCount ?? 0, 0);
+    assert.equal(scope.estimatedPracticeMinutes ?? 0, 0);
+    assert.ok(!scope.practiceCompletionDate);
+    const milestone = data.milestones.find(goal => goal.id === scope.projectId);
+    const owned = scope.projectId === 'studio-course' ? studio : project;
+    assert.deepEqual(milestone.taskIds, owned.map(task => task.id));
+    assert.equal(milestone.date, owned.at(-1).date);
+  }
+  assert.equal(videos.at(-1).date, '2027-03-04');
+  assert.equal(data.planRhythm.lessonCompletionDate, videos.at(-1).date);
+  assert.equal(ancestors(studio.at(-1)).size, cloud.length + studio.length - 1);
+  assert.equal(data.planRhythm.courseWrapUpDate, '2027-05-29');
+  assert.equal(data.planRhythm.learningCompletionDate, '2027-05-29');
+  assert.ok(!data.planRhythm.practiceCompletionDate);
   assert.equal(data.planRhythm.courseAccessDeadline, '2027-06-07');
-  const firstStudio = practice.find(task => task.projectId === 'studio-course');
-  assert.equal(firstStudio.date, '2027-02-20');
+  assert.equal(videos.find(task => task.projectId === 'studio-course').date, '2026-12-28');
 });
 
-test('the teacher workflow consumes the original course work without replacement polishing gates', () => {
+test('career preparation requires V1 completion and all Zero Voice check-ins without retired polishing gates', () => {
   assert.ok(!tasks.some(task => task.phaseId === 'projects' || task.activity === 'portfolio'
     || task.activity === 'deepening' || task.id.startsWith('studio-portfolio-v1-')));
   assert.ok(!data.milestones.some(goal => ['studio-portfolio', 'studio-rtc', 'studio-validation', 'studio-baseline'].includes(goal.id)));
   assert.equal(Object.hasOwn(data, 'portfolioScope'), false);
   for (const key of ['portfolioMinutes', 'deepeningMinutes', 'deepeningRangeMinutes'])
     assert.equal(Object.hasOwn(data.estimationPolicy, key), false);
-  for (const key of ['projectStartDate', 'projectEndDate'])
-    assert.equal(Object.hasOwn(data.planRhythm, key), false);
-  assert.equal(data.estimationPolicy.onDemandReserveMinutes, 300);
+  assert.equal(data.estimationPolicy.onDemandReserveMinutes ?? 0, 0);
+  assert.equal(data.estimationPolicy.practiceMinutes ?? 0, 0);
   assert.equal(data.estimationPolicy.optionalExtensionsScheduledMinutes, 0);
-  const gate = byId.get('edoyun-module-v1-studio-course-selftest-handoff');
-  assert.ok(ancestors(preparation[0]).has(gate.id));
+  const gate = studio.at(-1);
+  assert.deepEqual(gate.studioUnits, ['2.30']);
+  const lessonGate = [...zeroVoice.map(task => task.id), gate.id].sort();
+  for (const id of [workflow.projectPreparationTaskIds[0], ...workflow.skillPreparationTaskIds]) {
+    assert.deepEqual([...byId.get(id).prerequisiteTaskIds].sort(), lessonGate,
+      id + ': require the last V1 task and all 107 Zero Voice check-ins');
+  }
   for (const task of reviews) {
     assert.ok(ancestors(task).has(gate.id));
     assert.ok([...ancestors(task)].every(id => !id.startsWith('studio-portfolio-v1-') && !id.startsWith('studio-functional-v1-')));
@@ -1411,38 +1513,33 @@ test('the teacher workflow consumes the original course work without replacement
     'An acceptance for the removed independent scope is preserved as history, not inherited by the course self-test');
 });
 
-test('larger extensions are reference material without tasks, budgets or completion gates', () => {
-  assert.ok(Array.isArray(data.optionalExtensions) && data.optionalExtensions.length > 0);
-  for (const item of data.optionalExtensions) {
-    assert.ok(item.title?.trim() || typeof item === 'string' && item.trim());
-    assert.ok(!item.id || !byId.has(item.id));
-    for (const key of ['durationMinutes', 'budget', 'workSessions', 'taskIds', 'date', 'startDate', 'endDate', 'prerequisiteTaskIds'])
-      assert.equal(Object.hasOwn(item, key), false, `${key}: optional reading cannot inflate the fixed curriculum`);
-  }
-  const descriptions = data.optionalExtensions.map(item => typeof item === 'string' ? item : JSON.stringify(item)).join(' ');
-  assert.match(descriptions, /WebRTC|TURN|MESH|SFU/);
-  assert.match(descriptions, /ABR|弱网|负载|并发/);
-  const laterPortfolio = data.optionalExtensions.find(item => item.id === 'studio-portfolio-later');
-  assert.ok(laterPortfolio, 'Canceled polishing is available as read-only reference, with no current tasks');
-  for (const key of ['record-index', 'playback', 'diagnose', 'delivery'])
-    assert.ok(laterPortfolio.historicalTaskIds.includes(`studio-portfolio-v1-${key}`));
-  assert.ok(laterPortfolio.historicalReviewKeys.includes('milestone:portfolio-v1-studio-portfolio'));
+test('the career materials and interviews use the actual V1 evidence and distinguish unverified results', () => {
+  const remote = byId.get('career-materials-v2-remote');
+  assert.match(remote.workSessions[0].focus, /6 月 7 日前.*简历服务期限/);
+  const studioCard = byId.get('career-materials-v2-studio');
+  const focus = studioCard.workSessions.map(session => session.focus);
+  assert.match(focus[0], /原工程.*V1\.0.*个人改动/);
+  assert.match(focus[1], /断线重连.*SRS.*Qt/);
+  assert.match(focus[2], /写入阻塞.*回归.*未验证/);
+  const prompts = key => byId.get(`career-focused-v1-${key}`).steps.join(' ');
+  assert.match(prompts('studio'), /MP4.*RTMP.*SRS.*Qt/);
+  assert.match(prompts('performance'), /模拟慢写.*录像.*未复现/);
+  assert.match(prompts('tradeoffs'), /队列.*编码器.*未验证/);
+  assert.match(prompts('mock-av'), /录像.*SRS.*未验证/);
+  assert.match(teacher.recommendationPolicy, /7 份材料.*确认后.*15 次/);
 });
 
-test('optional remediation is an on-demand pool and never becomes an unconditional learning or career prerequisite', () => {
-  const optional = tasks.filter(task => task.optional === true);
-  assert.equal(optional.length, 1);
-  const remediation = optional;
-  assert.equal(remediation.length, 1);
-  assert.equal(remediation[0].phaseId, 'courses');
-  for (const task of remediation) {
-    assert.equal(task.onDemand, true);
-    assert.equal(sessions(task).length, 0, 'Optional repair is not booked on top of an already full project Saturday');
-    assert.ok(task.durationMinutes > 0 && Number.isInteger(task.durationMinutes));
-    assert.match([...task.steps, ...task.deliverables].join(' '), /无需|没有缺口|无缺陷|无需补漏/);
+test('the optional direction catalog is removed while cancelled work remains archived outside the current plan', () => {
+  assert.equal(Object.hasOwn(data, 'optionalExtensions'), false);
+  for (const id of ['studio-portfolio-later', 'studio-rtc-later', 'studio-quality-later']) {
+    assert.equal(byId.has(id), false);
+    assert.equal(data.milestones.some(goal => goal.id === id), false);
   }
-  for (const task of required) for (const id of ancestors(task))
-    assert.notEqual(byId.get(id).optional, true, `${task.id}: an unused optional pool cannot block completion`);
+  const archive = new Map(data.legacyReferenceTasks.map(task => [task.id, task]));
+  for (const key of ['record-index', 'playback', 'diagnose', 'delivery'])
+    assert.ok(archive.has(`studio-portfolio-v1-${key}`));
+  assert.equal(data.legacyMilestones.find(goal => goal.id === 'studio-portfolio').reviewKey,
+    'milestone:portfolio-v1-studio-portfolio', 'Removing the catalog must not discard its original milestone record key');
 });
 
 test('complete project and weekend skill modules precede an undated zero-hour teacher confirmation and fifteen relative interview tasks', () => {
@@ -1450,8 +1547,8 @@ test('complete project and weekend skill modules precede an undated zero-hour te
   assert.equal(preparation.length, 7);
   assert.ok(preparation.every(task => task && task.optional !== true && Number.isInteger(task.durationMinutes)));
   assert.equal(sum(preparation.map(task => task.durationMinutes)), 800);
-  assert.equal(digest(preparation.map(curriculumContent)), 'ff91d97a7d22cc0b761cd2470fa0fd1093738d2645502b546c336e66fc745826',
-    'All seven material modules retain content and complete budgets while calendar sessions move');
+  assert.equal(digest(preparation.map(curriculumContent)), '35c9ea6beb7d57971a020803e71e9c144704981d8881087b3b2f3b0c35cae8c4',
+    'All seven material modules include complete budgets and V1 evidence requirements');
   assert.deepEqual(workflow.projectPreparationTaskIds, ['remote', 'yibo', 'cloud', 'studio'].map(key => `career-materials-v2-${key}`));
   assert.deepEqual(workflow.skillPreparationTaskIds, ['av', 'build', 'cpp'].map(key => `career-materials-v2-skills-${key}`));
   assert.deepEqual([...workflow.preparationTaskIds].sort(), [...workflow.projectPreparationTaskIds, ...workflow.skillPreparationTaskIds].sort());
@@ -1463,13 +1560,14 @@ test('complete project and weekend skill modules precede an undated zero-hour te
   assert.match([...teacher.steps, ...teacher.deliverables].join(' '), /老师|教师|导师/);
   for (const task of preparation) assert.ok(ancestors(teacher).has(task.id));
   assert.equal(interviews.length, 15);
-  assert.equal(digest(interviews), 'd92b025cbf35362b6a8a42cf28947bbca3763a9e29fd35417bbdf3dd11829ce3', 'All fifteen interview objects remain unchanged');
+  assert.equal(digest(interviews), '6f28cb2c002dd40b6266828bfe3c4bd886faee442556148d5e962736f4fbd122',
+    'All fifteen interviews retain their placement and prerequisites with the revised V1 prompts');
   assert.deepEqual(interviews.map(task => task.relativeOrder), Array.from({ length: 15 }, (_, index) => index + 1));
   for (const task of [teacher, ...interviews]) {
     for (const key of ['date', 'day', 'startDate', 'endDate']) assert.equal(Object.hasOwn(task, key), false);
     assert.deepEqual(task.workSessions, []);
     assert.equal(sessions(task).length, 0, 'Waiting and relative work have no made-up fixed calendar slots');
-    assert.equal(task.week, 36, 'The outline has a home without implying a dated session');
+    assert.equal(task.week, 37, 'The outline has a home without implying a dated session');
   }
   for (const task of interviews) {
     assert.equal(task.scheduleKind, 'after-event');
@@ -1477,16 +1575,16 @@ test('complete project and weekend skill modules precede an undated zero-hour te
     assert.equal(task.durationMinutes, 40);
     assert.ok(ancestors(task).has(teacher.id), 'Advance completion cannot erase the real teacher-confirmation prerequisite');
   }
-  const unchangedInterviews = interviews.filter(task => !['career-teacher-v1-feedback', 'career-teacher-v1-remote-interview'].includes(task.id));
-  assert.equal(unchangedInterviews.length, 13);
+  const technicalInterviews = interviews.filter(task => !['career-teacher-v1-feedback', 'career-teacher-v1-remote-interview'].includes(task.id));
+  assert.equal(technicalInterviews.length, 13);
   const scheduleFields = new Set(['date', 'startDate', 'endDate', 'week', 'day', 'workSessions', 'duration', 'summary',
     'prerequisiteTaskIds', 'scheduleKind', 'anchorTaskId', 'relativeOrder']);
-  assert.equal(digest(unchangedInterviews.map(task => Object.fromEntries(Object.entries(task)
+  assert.equal(digest(technicalInterviews.map(task => Object.fromEntries(Object.entries(task)
     .filter(([key]) => !scheduleFields.has(key))))),
-  'fbb1aa1bf0cfba57304280a25662b8a889e03dce05931cd0101d870821ab86b6',
-  'The thirteen original technical topics keep their content rather than inheriting newly required project work');
+  'c4e21f3b752eb1d82b55e0e79c970d2b594c18f4eb641c17d5dc2f5434a91ae1',
+  'The thirteen technical topics include the four updated Studio interviews');
   assert.equal(digest(interviews.map(task => Object.fromEntries(Object.entries(task).filter(([key]) => key !== 'week')))),
-    '2a781281b74ae6323485141e430e0c084d545335443b83afd8a4b2ac850d03e3', 'All fifteen original interview task objects change only their outline week');
+    'de89e9c7227f835d342db1d50ffe1dc778f1b49eaa53c5705fa570e540219a1d', 'All fifteen interview definitions remain independent of calendar week');
   const feedback = byId.get('career-teacher-v1-feedback');
   assert.equal(interviews.at(-1).id, feedback.id);
   assert.match([...feedback.steps, ...feedback.deliverables].join(' '), /老师|教师|导师/);
@@ -1494,8 +1592,11 @@ test('complete project and weekend skill modules precede an undated zero-hour te
   assert.equal(careerSessions.length, 17);
   assert.equal(sum(careerSessions.map(session => session.minutes)), 800);
   assert.equal(sum(reviews.map(task => task.durationMinutes)), 1400);
-  for (const task of reviews) for (const prerequisite of learning)
-    assert.ok(ancestors(task).has(prerequisite.id), `${task.id}: actual original learning still precedes the career workflow`);
+  for (const task of reviews) {
+    const prerequisites = ancestors(task);
+    for (const item of [...cloud, ...studio, ...zeroVoice]) assert.ok(prerequisites.has(item.id), task.id + ': ' + item.id);
+    assert.ok(yibo.every(item => !prerequisites.has(item.id)), 'Confirmed Yibo cannot block the career workflow');
+  }
   assert.deepEqual(data.applicationMilestone.readinessTaskIds, [...workflow.preparationTaskIds, teacher.id]);
   assert.ok(!data.applicationMilestone.start && !data.applicationMilestone.end);
   assert.match(data.applicationMilestone.timingLabel, /实际|确认|简历/);
@@ -1520,7 +1621,7 @@ test('the already completed remote-control project is prepared for career discus
     assert.match([task.title, task.summary, ...task.steps, ...task.deliverables].join(' '), /远控/);
     assert.match([task.summary, ...task.steps].join(' '), /已完成|已有|回顾|复用/);
   }
-  assert.equal(learning.length, 184);
+  assert.equal(learning.length, 244);
   assert.ok(learning.filter(task => task.track === 'ydy')
     .every(task => ['yibo', 'yunzhujiao', 'studio-course'].includes(task.projectId)));
   const teacherText = [...teacher.steps, ...teacher.deliverables].join(' ');
@@ -1535,10 +1636,10 @@ test('the already completed remote-control project is prepared for career discus
 
 test('four project modules use fourteen serial forty-minute weekdays while three skill modules run independently on Saturday', () => {
   const expected = [
-    ['remote', 160, '2027-05-24', '2027-05-27'],
-    ['yibo', 80, '2027-05-28', '2027-05-31'],
-    ['cloud', 200, '2027-06-01', '2027-06-07'],
-    ['studio', 120, '2027-06-08', '2027-06-10']
+    ['remote', 160, '2027-05-31', '2027-06-03'],
+    ['yibo', 80, '2027-06-04', '2027-06-07'],
+    ['cloud', 200, '2027-06-08', '2027-06-14'],
+    ['studio', 120, '2027-06-15', '2027-06-17']
   ];
   const projectModules = workflow.projectPreparationTaskIds.map(id => byId.get(id));
   const skills = workflow.skillPreparationTaskIds.map(id => byId.get(id));
@@ -1559,7 +1660,7 @@ test('four project modules use fourteen serial forty-minute weekdays while three
     for (const skill of skills) assert.ok(!ancestors(task).has(skill.id), 'Weekend skill learning cannot block the weekday project sequence');
   }
   assert.equal(sum(projectModules.flatMap(task => task.workSessions).map(session => session.minutes)), 14 * 40);
-  assert.deepEqual(skills.map(task => [task.durationMinutes, task.date]), [[120, '2027-05-29'], [60, '2027-06-05'], [60, '2027-06-05']]);
+  assert.deepEqual(skills.map(task => [task.durationMinutes, task.date]), [[120, '2027-06-05'], [60, '2027-06-12'], [60, '2027-06-12']]);
   for (const task of skills) {
     assert.ok(task.workSessions.every(session => weekday(session.date) === 6));
     for (const project of projectModules) assert.ok(!ancestors(task).has(project.id), 'Skills remain available even while a long project module is unfinished');
@@ -1572,7 +1673,11 @@ test('four project modules use fourteen serial forty-minute weekdays while three
 });
 
 test('retired residual-budget tasks keep exact historical metadata without remaining current assignments', () => {
-  const references = data.legacyReferenceTasks;
+  const allReferences = data.legacyReferenceTasks;
+  assert.equal(allReferences.length, 248 + 110);
+  assert.ok(allReferences.every(task => !byId.has(task.id)));
+  assert.equal(new Set(allReferences.map(task => task.id)).size, allReferences.length);
+  const references = allReferences.filter(task => !task.id.startsWith('edoyun-module-v1-') && !previousStudioWork.includes(task));
   const original14Ids = new Set([
     ...[32, 33, 34].flatMap(week => [2, 3, 4].map(day => `av52-may-v1-w${week}-${day}-course-practice`)),
     ...['2-project', '3-project', '4-project', '5-build', '5-verify'].map(suffix => `av52-may-v1-w46-${suffix}`)
@@ -1615,11 +1720,10 @@ test('retired residual-budget tasks keep exact historical metadata without remai
   assert.equal(retired.length, 169);
   assert.equal(digest(retired), 'b176ebb9fa8c71c0bf30e94295f3a543333b2b678fd59a17126519ef9575581b',
     'Earlier titles, steps, dates, budgets and dependencies remain truthful historical snapshots');
-  assert.ok(references.every(task => !byId.has(task.id)));
-  assert.equal(new Set(references.map(task => task.id)).size, references.length);
-  assert.equal(digest(data.legacyVideoTasks.filter(task => task.track !== 'ls')), 'c65bbee716427fca93a8b0ae36739df66ba828c5a2f68396c2667049575c1eee');
+  assert.equal(digest(data.legacyVideoTasks.filter(task => task.track !== 'ls' && !previousStudioVideos.includes(task))),
+    'c65bbee716427fca93a8b0ae36739df66ba828c5a2f68396c2667049575c1eee');
   assert.equal(digest(data.legacyPracticeTasks), '7ff6ad7b5dcfdf019de8501b416736c3b0db60b472e7c102632165817a54b1db');
-  const archives = new Set([...references, ...data.legacyPracticeTasks, ...data.legacyVideoTasks].map(task => task.id));
+  const archives = new Set([...allReferences, ...data.legacyPracticeTasks, ...data.legacyVideoTasks].map(task => task.id));
   for (const task of tasks) for (const id of task.historicalTaskIds || [])
     assert.ok(archives.has(id), `${task.id}: historical reference resolves`);
 });
@@ -1633,7 +1737,7 @@ test('all task budgets and session-based prerequisite boundaries are internally 
     const genuineVideo = task.learningSegments?.length ? sum(task.learningSegments.map(segment => (segment.endSecond - segment.startSecond) / 60))
       : sum((task.segments || []).map(segment => segment.endMinute - segment.startMinute));
     almostEqual(task.budget.videoMinutes, genuineVideo, `${task.id}: estimates cannot masquerade as course footage`);
-    if (task.track !== 'ls') {
+    if (task.track === 'review') {
       assert.ok(task.steps?.length && task.deliverables?.length);
       assert.ok(task.steps.every(step => typeof step === 'string' && step.trim()));
       assert.ok(task.deliverables.every(item => typeof item === 'string' && item.trim()));
@@ -1665,10 +1769,7 @@ test('milestones own current modules once and use the last required session as t
   }
   assert.equal(new Set(assigned).size, assigned.length);
   assert.deepEqual(requiredAssigned.slice().sort(), required.map(task => task.id).sort());
-  assert.deepEqual(optionalAssigned, [], 'On-demand repair pools stay separate from fixed milestone work');
+  assert.deepEqual(optionalAssigned, [], 'No retired practice or reserve appears in milestone work');
   const courses = data.milestones.find(goal => goal.id === 'courses');
-  assert.equal(courses.taskIds.length, 122);
-  assert.equal(courses.taskIds.filter(id => byId.get(id).optional !== true).length, 122);
-  assert.ok(tasks.filter(task => task.optional === true).every(task => data.milestones.some(goal => goal.id === task.goalId)),
-    'On-demand pools retain a visible project owner without entering its required count');
+  assert.deepEqual(courses.taskIds, zeroVoice.map(task => task.id));
 });

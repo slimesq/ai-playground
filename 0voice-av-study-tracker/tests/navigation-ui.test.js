@@ -54,9 +54,10 @@ after(async () => {
   if (directory) await fs.rm(directory, { recursive: true, force: true });
 });
 
-async function pageAt(t, width = 1280) {
+async function pageAt(t, width = 1280, { legacyPractice = false } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 900 }, timezoneId: 'Asia/Shanghai' });
   const page = await context.newPage();
+  if (legacyPractice) await require('./practice-page').usePracticeFixture(page);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   t.after(async () => { await context.close(); assert.deepEqual(errors, []); });
@@ -155,7 +156,7 @@ test('queued navigation stops if the restored task receives a new unsaved edit',
 test('prerequisite navigation returns to its task dialog and exact background search, while a new task opens at the top', { timeout: 30_000 }, async t => {
   const page = await pageAt(t);
   const target = await page.evaluate(() => {
-    const task = allTasks.find(item => item.projectId === 'studio-course' && item.activity === 'practice'
+    const task = allTasks.findLast(item => item.projectId === 'studio-course' && item.activity === 'video'
       && item.prerequisiteTaskIds?.some(id => taskById.get(id)?.projectId === 'studio-course' && taskById.get(id)?.week < item.week));
     const prerequisiteId = task.prerequisiteTaskIds.find(id => taskById.get(id)?.projectId === 'studio-course' && taskById.get(id)?.week < task.week);
     return { id: task.id, prerequisiteId, prerequisiteWeek: taskById.get(prerequisiteId).week, week: task.week };
@@ -188,11 +189,14 @@ test('prerequisite navigation returns to its task dialog and exact background se
   assert.equal(await page.locator('#taskDialog').isVisible(), false);
   assert.equal(await page.locator('#weekSelect').inputValue(), String(target.prerequisiteWeek));
 
+  await page.setViewportSize({ width: 1280, height: 450 });
   await page.locator(`#weekTasks [data-task-id="${target.prerequisiteId}"] .task-title`).click();
   await page.locator('#taskDialog').evaluate(element => { element.scrollTop = element.scrollHeight; });
   assert.ok(await page.locator('#taskDialog').evaluate(element => element.scrollTop) > 0,
     'The previously opened task must have a real dialog scroll position');
   await page.locator('#closeTaskBtn').click();
+  // Include all sources so we can open another task in the same week.
+  await page.locator('#trackFilter').selectOption('all');
   await page.locator(`#weekTasks .task-card:not([data-task-id="${target.prerequisiteId}"]) .task-title`).first().click();
   assert.equal(await page.locator('#taskDialog').evaluate(element => element.scrollTop), 0);
 });
@@ -245,7 +249,7 @@ test('career prerequisite navigation opens the teacher section and Back and Forw
 test('project history stays read-only while Back and Forward navigate its actual task', { timeout: 30_000 }, async t => {
   const page = await pageAt(t);
   const target = await page.evaluate(() => {
-    const goal = DATA.milestones.find(item => item.kind === 'project');
+    const goal = DATA.milestones.find(item => item.kind === 'project' && !item.confirmedAt);
     const key = milestoneReviewKey(goal);
     const record = createEntry(true, '2026-10-07T00:00:00.000Z', '旧项目说明 https://example.test/original');
     state.entries[key] = record;
@@ -356,7 +360,7 @@ test('a completed task returns from a discarded edit in read-only mode', { timeo
 });
 
 test('an in-flight practice save blocks Back and Escape until the default session is recorded', { timeout: 30_000 }, async t => {
-  const page = await pageAt(t);
+  const page = await pageAt(t, 1280, { legacyPractice: true });
   await page.evaluate(() => {
     const stamp = freshTimestamp();
     for (const task of allTasks.filter(item => item.track === 'ls')) state.entries[task.id] = createEntry(true, stamp);

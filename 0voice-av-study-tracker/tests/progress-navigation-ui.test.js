@@ -54,9 +54,10 @@ after(async () => {
   if (directory) await fs.rm(directory, { recursive: true, force: true });
 });
 
-async function pageAt(t, width = 1280) {
+async function pageAt(t, width = 1280, { legacyPractice = false } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 900 }, timezoneId: 'Asia/Shanghai' });
   const page = await context.newPage();
+  if (legacyPractice) await require('./practice-page').usePracticeFixture(page);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   t.after(async () => { await context.close(); assert.deepEqual(errors, []); });
@@ -144,7 +145,7 @@ test('zero-check-in totals open every scoped course or project task, including u
 });
 
 test('project outline shows completion, partial work, pending tasks and their real lesson or practice details', { timeout: 30_000 }, async t => {
-  const page = await pageAt(t);
+  const page = await pageAt(t, 1280, { legacyPractice: true });
   const sample = await page.evaluate(() => {
     const ids = DATA.milestones.find(goal => goal.id === 'yibo').taskIds;
     const tasks = ids.map(id => taskById.get(id));
@@ -329,6 +330,39 @@ test('Back and Forward restore the course project completion scope and expanded 
   assert.deepEqual(await listedIds(page), [taskId]);
 });
 
+test('Yibo confirmation counts toward learning progress while project links show only real check-ins', { timeout: 30_000 }, async t => {
+  const page = await pageAt(t);
+  const { yibo, otherLearning } = await page.evaluate(() => ({
+    yibo: DATA.milestones.find(goal => goal.id === 'yibo').taskIds,
+    otherLearning: requiredLearningTasks().map(task => task.id)
+  }));
+  assert.equal(yibo.length, 6);
+  assert.equal(otherLearning.length, 238);
+  assert.equal(await page.locator('#doneDays').textContent(), '6');
+  await page.locator('#projectProgressDetails > summary').click();
+  assert.equal(await page.locator('#progress-project-completed-yibo').isDisabled(), true);
+  await page.locator('#progress-project-yibo').click();
+  assert.equal(await page.locator('#taskFilter').inputValue(), 'all');
+  assert.deepEqual(await outlineIds(page), yibo);
+  await page.locator('#navigationBackBtn').click();
+
+  await markDone(page, [yibo[0]]);
+  assert.equal(await page.locator('#doneDays').textContent(), '6', 'An actual check-in cannot double-count a completed project');
+  await page.locator('#progress-project-yibo').click();
+  assert.equal(await page.locator('#taskFilter').inputValue(), 'done');
+  assert.deepEqual(await listedIds(page), [yibo[0]]);
+  await page.locator('#navigationBackBtn').click();
+
+  await markDone(page, otherLearning);
+  assert.equal(await page.locator('#progressPct').textContent(), '100%');
+  assert.equal(await page.locator('#doneDays').textContent(), '244');
+  assert.match(await page.locator('#progress-project-completed-yibo').textContent(), /^1 项已打卡/);
+  assert.deepEqual(await page.evaluate(ids => ids.filter(id => Object.hasOwn(state.entries, id)), yibo), [yibo[0]]);
+  await page.locator('#continue-track-ydy').click();
+  assert.match(await page.locator('#continueBox').innerText(), /这一方向已学完/);
+  assert.doesNotMatch(await page.locator('#continueBox').innerText(), /全部打卡/);
+});
+
 test('empty counts are disabled, source and project names jump to first unfinished task, and all-done project opens its list', { timeout: 30_000 }, async t => {
   const page = await pageAt(t);
   const emptyCountIds = await page.evaluate(() => [...new Set(allTasks
@@ -345,16 +379,16 @@ test('empty counts are disabled, source and project names jump to first unfinish
   await page.locator('#navigationBackBtn').click();
   assert.equal(await page.locator('#overviewView').isVisible(), true);
   await page.locator('#projectProgressDetails > summary').click();
-  await page.locator('#progress-project-yibo').click();
-  const firstYibo = await page.evaluate(() => DATA.milestones.find(goal => goal.id === 'yibo').taskIds[0]);
-  assert.equal(await page.locator(`#weekTasks [data-task-id="${firstYibo}"]`).isVisible(), true);
+  await page.locator('#progress-project-yunzhujiao').click();
+  const firstCloud = await page.evaluate(() => DATA.milestones.find(goal => goal.id === 'yunzhujiao').taskIds[0]);
+  assert.equal(await page.locator(`#weekTasks [data-task-id="${firstCloud}"]`).isVisible(), true);
   await page.locator('#navigationBackBtn').click();
-  const allYibo = await page.evaluate(() => [...DATA.milestones.find(goal => goal.id === 'yibo').taskIds]
+  const allCloud = await page.evaluate(() => [...DATA.milestones.find(goal => goal.id === 'yunzhujiao').taskIds]
     .sort((left, right) => taskById.get(left).week - taskById.get(right).week));
-  await markDone(page, allYibo);
-  await page.locator('#progress-project-yibo').click();
-  assert.deepEqual(await page.evaluate(() => progressListScope), { phase: 'courses', track: 'ydy', project: 'yibo' });
-  assert.deepEqual(await listedIds(page), allYibo);
+  await markDone(page, allCloud);
+  await page.locator('#progress-project-yunzhujiao').click();
+  assert.deepEqual(await page.evaluate(() => progressListScope), { phase: 'courses', track: 'ydy', project: 'yunzhujiao' });
+  assert.deepEqual(await listedIds(page), allCloud);
 });
 
 test('expanded progress and completion list fit a 320px mobile viewport', { timeout: 30_000 }, async t => {

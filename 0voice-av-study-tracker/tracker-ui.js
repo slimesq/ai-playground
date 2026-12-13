@@ -9,13 +9,29 @@ const API_KEY_STORE = 'av_study_tracker_sync_key';
 const UI_STORE_KEY = 'av_study_tracker_ui_v1';
 const allTasks = DATA.weeks.flatMap(week => week.tasks);
 const planPhases = DATA.planPhases?.length ? DATA.planPhases : [{ id: 'courses', label: '课程计划', startWeek: DATA.weeks[0].week, endWeek: DATA.weeks.at(-1).week, start: DATA.weeks[0].start, end: DATA.weeks.at(-1).end }];
+const studioV1 = DATA.planRhythm?.studioV1 === true;
+const confirmedProjects = new Set((DATA.milestones || []).filter(goal => goal.kind === 'project' && goal.confirmedAt).map(goal => goal.id));
+const edoyunVideoOnly = DATA.planRhythm?.edoyunVideoOnly === true;
+const edoyunLabel = studioV1 ? '易道云与项目' : edoyunVideoOnly ? '易道云视频' : '易道云 / 项目';
 const availableTracks = new Set(allTasks.map(task => task.track));
 const taskById = new Map(allTasks.map(task => [task.id, task]));
+const videoHistoryByTask = new Map();
 const legacyVideoTaskById = new Map((DATA.legacyVideoTasks || []).map(task => [task.id, task]));
 const legacyPracticeTaskById = new Map((DATA.legacyPracticeTasks || []).map(task => [task.id, task]));
 const legacyReferenceTaskById = new Map((DATA.legacyReferenceTasks || []).map(task => [task.id, task]));
 const legacyTaskById = new Map([...legacyVideoTaskById, ...legacyPracticeTaskById, ...legacyReferenceTaskById]);
 const lessonById = new Map((DATA.courseCatalog || []).map(lesson => [lesson.id, lesson]));
+// Order by source time. A missing prefix can be scheduled after a previously watched tail.
+const videoPartStarts = new Map();
+for (const task of allTasks) {
+  if (task.activity !== 'video') continue;
+  for (const segment of task.learningSegments || []) {
+    if (segment.sectionId == null) continue;
+    if (!videoPartStarts.has(segment.sectionId)) videoPartStarts.set(segment.sectionId, []);
+    videoPartStarts.get(segment.sectionId).push(segment.startSecond);
+  }
+}
+for (const starts of videoPartStarts.values()) starts.sort((a, b) => a - b);
 const legacyLessonById = new Map((DATA.legacyCourseCatalog || []).map(lesson => [lesson.id, lesson]));
 const $ = id => document.getElementById(id);
 const state = loadState();
@@ -190,9 +206,11 @@ function optionalTaskHint() {
 }
 function requiredTasks(tasks = allTasks) { return tasks.filter(isRequiredTask); }
 function requiredLearningTasks(tasks = allTasks) {
-  return requiredTasks(tasks).filter(task => task.track === 'ls' || task.track === 'ydy');
+  // A confirmed project keeps its actual video records, including missing check-ins.
+  return requiredTasks(tasks).filter(task => task.track === 'ls' || task.track === 'ydy' && !confirmedProjects.has(task.projectId));
 }
 function taskCompletionLabel(tasks, suffix = '已完成') {
+  if (!tasks.length) return '无固定任务';
   const unique = [...new Map(tasks.map(task => [task.id, task])).values()];
   const required = requiredTasks(unique);
   const optional = unique.filter(task => !isRequiredTask(task));
@@ -212,6 +230,10 @@ function isTransitionWeek(week, rhythm = planRhythm()) {
 }
 function rhythmDescription(week = currentWeek(), referenceDate = todayISO()) {
   const rhythm = planRhythm();
+  if (studioV1 && !allLearningComplete()) {
+    return activeProjectLearningGroup() === 'yunzhujiao' ? '工作日完成云助教，周六学零声'
+      : activeProjectLearningGroup() ? '工作日 Course Studio 每天 4 小时，周六学零声' : '周六学零声';
+  }
   const minutes = formatDuration(rhythm.afterCourseWeekdays.minutes);
   const scheduled = scheduledTasksForWeek(week, requiredTasks());
   const weekdayTasks = scheduled.filter(task => isLearningWeekday(task.date));
@@ -219,8 +241,9 @@ function rhythmDescription(week = currentWeek(), referenceDate = todayISO()) {
   const pendingProjects = requiredLearningTasks().some(task => task.track === 'ydy' && !taskDone(task.id));
   const pendingCareer = requiredTasks().some(task => task.track === 'review' && !taskDone(task.id));
   const weekday = referenceDate !== null
-    ? pendingZeroVoice ? `工作日先完成零声课程（每次约 ${formatDuration(rhythm.weekdayVideoMinutes)}），再进入项目练习`
-      : pendingProjects ? `工作日项目练习约 ${minutes}，全部学习完成后再准备面试求职`
+    ? pendingZeroVoice ? `工作日先完成零声课程（每天最多 ${formatDuration(rhythm.weekdayVideoMinutes)}）`
+      : pendingProjects ? edoyunVideoOnly ? '工作日机动，全部学习完成后再整理求职材料'
+        : `工作日项目练习约 ${minutes}，全部学习完成后再准备面试求职`
         : pendingCareer && DATA.careerWorkflow ? careerRhythmDescription() : pendingCareer ? applicationReadiness().ready ? `已具备投递条件，可投递并继续面试复习（每次约 ${minutes}）`
           : `课程与项目已完成，集中准备面试求职（每次约 ${minutes}）`
           : '学习与求职准备已全部完成'
@@ -249,7 +272,7 @@ function rhythmDescription(week = currentWeek(), referenceDate = todayISO()) {
         : '周六可继续完整项目梳理，每次约40分钟' : '';
   const weekend = careerWeekend || (!saturday.length || referenceDate !== null && !pendingProjects ? '周六机动或休息'
     : activeProject ? courseAccessState(pendingVideo, referenceDate)?.expired
-      ? '平台课程已到期；周六可复习已保存资料或继续项目' : `周六继续${projectLearningName(activeProject)}课程与项目`
+      ? '平台课程已到期，可复习已保存的资料' : `周六继续${projectLearningName(activeProject)}${edoyunVideoOnly ? '视频' : '课程与项目'}`
       : video > 0 ? `周六易道云视频 ${formatDuration(video)}${practice ? ` + 代码复现 ${formatDuration(practice)}` : ''}`
         : totalTaskMinutes(saturday) > 0 ? `周六${saturday.some(task => careerPreparationGroup(task) === 'skill') ? '技能材料整理' : saturday.some(task => task.track === 'review') ? '面试求职准备' : buffer > 0 ? '项目与补漏' : '项目实践'} ${formatDuration(totalTaskMinutes(saturday))}`
           : '周六机动或休息');
@@ -267,8 +290,12 @@ function activityLabel(task) {
   if (isExternalConfirmation(task)) return '老师沟通确认';
   if (task.track === 'review' && isCareerPreparation(task)) return '沟通材料整理';
   if (task.track === 'review') return '面试准备';
+  if (task.studyStage) {
+    const stage = DATA.zeroVoiceCurriculum?.stages?.find(item => item.id === task.studyStage);
+    if (stage) return stage.title;
+  }
   if (task.activity === 'review' && task.track === 'ls') return '零声复盘';
-  return { video: '课程学习', practice: '实践练习', portfolio: '作品打磨', deepening: '项目深化', buffer: '补漏整理', review: '复盘整理' }[task.activity] || '';
+  return { source: '原工程源码', implementation: 'V1.0 开发', video: '课程学习', practice: '实践练习', portfolio: '作品打磨', deepening: '项目深化', buffer: '补漏整理', review: '复盘整理' }[task.activity] || '';
 }
 
 function displayTrackName(task) {
@@ -278,6 +305,7 @@ function displayTrackName(task) {
   if (task.track === 'review' && isCareerPreparation(task)) return '沟通材料整理';
   if (task.track === 'review') return '面试准备';
   if (task.track === 'ydy') return { video: '易道云视频', practice: '配套练习', portfolio: '作品打磨', deepening: '项目深化', buffer: '验证与收尾' }[task.activity] || task.trackName;
+  if (task.track === 'ls' && task.studyDay) return `零声 · 第 ${task.studyDay} ${studioV1 ? '段' : '天'}`;
   return task.trackName;
 }
 
@@ -373,14 +401,19 @@ function legacyVideoGeneration(task) {
 function legacyVideoRecords(id, entries = state.entries) {
   const task = taskById.get(id);
   if (task?.activity !== 'video' || !task.learningSegments?.length) return [];
-  const ranges = task.learningSegments.map(videoSegmentRange).filter(Boolean);
-  return [...legacyVideoTaskById.values()].flatMap(legacyTask => {
-    const record = entries[legacyTask.id];
-    if (!record) return [];
-    const segments = legacyVideoSegments(legacyTask);
-    return segments.some(segment => segment && ranges.some(range => range.sectionId === segment.sectionId
-      && range.start < segment.end && segment.start < range.end)) ? [{ task: legacyTask, record, segments }] : [];
-  });
+  // Only schedule intervals are constant. Read check-ins afresh after every edit or sync.
+  if (!videoHistoryByTask.has(id)) {
+    const ranges = task.learningSegments.map(videoSegmentRange).filter(Boolean);
+    const matches = [];
+    for (const previous of legacyVideoTaskById.values()) {
+      const segments = legacyVideoSegments(previous);
+      if (segments.some(segment => segment && ranges.some(range => range.sectionId === segment.sectionId
+        && range.start < segment.end && segment.start < range.end))) matches.push({ task: previous, segments });
+    }
+    videoHistoryByTask.set(id, matches);
+  }
+  return videoHistoryByTask.get(id).filter(source => entries[source.task.id])
+    .map(source => ({ ...source, record: entries[source.task.id] }));
 }
 
 function firstUncoveredSecond(range, intervals) {
@@ -537,7 +570,8 @@ function taskEntry(id, entries = state.entries) {
     watched.push(...visible(segments.slice(0, index).filter(Boolean)));
     if (position > segment.start) watched.push(...visible([{ ...segment, end: position }]));
   }
-  const done = ranges.every(range => firstUncoveredSecond(range, completed) === range.end);
+  // Archived playback cannot satisfy a newly added review.
+  const done = !taskById.get(id).reviewMinutes && ranges.every(range => firstUncoveredSecond(range, completed) === range.end);
   const gapIndex = ranges.findIndex(range => firstUncoveredSecond(range, watched) < range.end);
   const index = gapIndex < 0 ? ranges.length - 1 : gapIndex;
   const positionSecond = gapIndex < 0 ? ranges[index].end : firstUncoveredSecond(ranges[index], watched);
@@ -607,7 +641,7 @@ function taskWorkSessions(task) {
     && Number.isFinite(session.minutes) && session.minutes > 0) : [];
 }
 function supportsPracticeProgress(task) {
-  return !!task && task.activity !== 'video' && (task.track === 'ydy'
+  return !!task && !task.studioUnits && task.activity !== 'video' && (task.track === 'ydy'
     || task.track === 'review' && (taskWorkSessions(task).length > 0 || isRelativeCareerTask(task)));
 }
 function taskForSession(task, session) {
@@ -668,11 +702,12 @@ function phaseWeekLabel(week) {
 }
 function phaseScheduleCaption(phase) {
   return phase.id === 'career' && DATA.careerWorkflow ? '先整理项目与技能材料，与易道云老师沟通确认简历后再准备面试' : phase.id === 'career' ? '全部学习完成后，集中准备面试求职'
-    : '工作日零声，周六易道云课程与实践';
+    : studioV1 ? '工作日易道云与项目，周六零声' : edoyunVideoOnly ? '工作日零声，周六易道云视频' : '工作日零声，周六易道云课程与实践';
 }
 function weekTopics(week) {
   const configured = Array.isArray(week.topics) ? week.topics.filter(topic => topic?.title) : [];
   const scheduled = scheduledTasksForWeek(week);
+  if (!scheduled.length && !configured.length) return [];
   if (scheduled.some(task => taskWorkSessions(task).length)) {
     return ['ls', 'ydy', 'review'].flatMap(track => {
       if (track === 'ls' && configured.some(topic => topic.track === track)) {
@@ -691,7 +726,9 @@ function weekTopics(week) {
 }
 function weekTopicsText(week, track = null) { return weekTopics(week).filter(topic => !track || topic.track === track).map(topic => `${topic.label || '主题'}：${topic.title}`).join('；'); }
 function weekTopicsMarkup(week) {
-  return `<span class="week-topics">${weekTopics(week).map(topic => `<span class="week-topic-line ${escapeHTML(topic.track || '')}"><span class="week-topic-label">${escapeHTML(topic.label || '主题')}</span><span class="week-topic-title">${escapeHTML(topic.title)}</span></span>`).join('')}</span>`;
+  const topics = weekTopics(week);
+  if (!topics.length) return '自主安排';
+  return `<span class="week-topics">${topics.map(topic => `<span class="week-topic-line ${escapeHTML(topic.track || '')}"><span class="week-topic-label">${escapeHTML(topic.label || '主题')}</span><span class="week-topic-title">${escapeHTML(topic.title)}</span></span>`).join('')}</span>`;
 }
 
 function legacyCheckinTaskId(date) {
@@ -1245,6 +1282,7 @@ function jumpToSection(id) {
 }
 
 function displayTitle(task) {
+  if (task.track === 'ydy' && task.activity === 'video' && task.title) return task.title.replace(/ · 课程观看$/, '');
   return task.title || taskLearningSegments(task)[0]?.title || task.summary || '学习任务';
 }
 
@@ -1252,22 +1290,24 @@ function taskDuration(task) {
   if (isExternalConfirmation(task)) return '外部协作，不估算等待时长';
   if (isRelativeCareerTask(task)) return `每次 ${formatDuration(taskMinutes(task))}`;
   if (task.onDemand) return `按需预留最多 ${formatDuration(taskMinutes(task))}`;
-  if (taskWorkSessions(task).length) return `${Number.isFinite(task.sessionMinutes) ? `本次 ${formatDuration(task.sessionMinutes)} · ` : ''}模块预计总 ${formatDuration(taskMinutes(task))}`;
+  const sessions = taskWorkSessions(task);
+  if (sessions.length === 1 && task.sessionMinutes === taskMinutes(task)) return formatDuration(task.sessionMinutes);
+  if (sessions.length) return `${Number.isFinite(task.sessionMinutes) ? `本次 ${formatDuration(task.sessionMinutes)} · ` : ''}模块预计总 ${formatDuration(taskMinutes(task))}`;
   return Number.isFinite(task.durationMinutes) || task.budget ? formatDuration(taskMinutes(task)) : task.duration || '时长未设置';
 }
 
 function taskWorkSessionsMarkup(task) {
   const sessions = taskWorkSessions(task);
   if (!sessions.length) return '';
-  return `<details class="detail-section"><summary>模块学习安排 · ${formatDate(sessions[0].date, true)} – ${formatDate(sessions.at(-1).date, true)} · ${sessions.length} 次</summary><p class="detail-hint">多次学习共用这一个模块记录。按实际投入记录进度，核对成果后完成模块；日期不会自动完成任务。</p><ol>${sessions.map(session => `<li><time datetime="${session.date}">${formatDate(session.date, true)}</time> · ${formatDuration(session.minutes)}${session.focus ? ` · ${escapeHTML(session.focus)}` : ''}</li>`).join('')}</ol></details>`;
+  return `<details class="detail-section"><summary>模块学习安排 · ${formatDate(sessions[0].date, true)} – ${formatDate(sessions.at(-1).date, true)} · ${sessions.length} 次</summary>${sessions.length > 1 ? '<p class="detail-hint">多次学习共用一条进度记录。</p>' : ''}<ol>${sessions.map(session => `<li><time datetime="${session.date}">${formatDate(session.date, true)}</time> · ${formatDuration(session.minutes)}${session.focus ? ` · ${escapeHTML(session.focus)}` : ''}</li>`).join('')}</ol></details>`;
 }
 
 function taskModuleSpecificationMarkup(task) {
   const sections = Array.isArray(task.sourceSections) ? task.sourceSections : [];
   const criteria = Array.isArray(task.completionCriteria) ? task.completionCriteria : [];
   const basis = typeof task.estimateBasis === 'string' ? task.estimateBasis : Array.isArray(task.estimateBasis) ? task.estimateBasis.join('；') : '';
-  return (basis ? `<section class="detail-section"><h4>预计用时依据</h4><p>${escapeHTML(basis)}</p></section>` : '')
-    + (criteria.length ? `<section class="detail-section"><h4>模块完成标准</h4><ul>${criteria.map(item => `<li>${escapeHTML(item)}</li>`).join('')}</ul></section>` : '')
+  return (basis ? `<details class="detail-section"><summary>预计用时依据</summary><p>${escapeHTML(basis)}</p></details>` : '')
+    + (criteria.length ? `<details class="detail-section"><summary>模块完成标准</summary><ul>${criteria.map(item => `<li>${escapeHTML(item)}</li>`).join('')}</ul></details>` : '')
     + (sections.length ? `<details class="detail-section"><summary>相关课程 · ${sections.length} 节</summary><ul>${sections.map(section => {
       const video = taskById.get(section.videoTaskId);
       return `<li>${escapeHTML([section.chapterTitle, section.title].filter(Boolean).join(' · ') || section.sectionId)}${section.videoCompletionDate ? `<small>计划看完 ${formatDate(section.videoCompletionDate, true)}</small>` : ''}${video ? `<button class="text-btn" type="button" data-prerequisite-task-id="${escapeHTML(video.id)}">查看对应视频${icon('arrow')}</button>` : ''}</li>`;
@@ -1284,18 +1324,35 @@ function taskLearningSegments(task) {
   });
 }
 
+function videoInterval(segment, withPart = true) {
+  const starts = videoPartStarts.get(segment.sectionId);
+  const part = withPart && starts?.length > 1 ? starts.indexOf(segment.startSecond) + 1 : 0;
+  const prefix = part ? `第 ${part}/${starts.length} 段 · ` : '';
+  return `${prefix}${clockSecond(segment.startSecond)} – ${clockSecond(segment.endSecond)}`;
+}
+
 function segmentMarkup(task) {
   return `<div class="segment-list">${taskLearningSegments(task).map((segment, index) => {
+    const partial = segment.startSecond > 0 || segment.endSecond < segment.totalSeconds;
     const context = [segment.courseTitle, segment.chapterTitle].filter(Boolean).join(' · ');
-    return `<div class="segment-row" data-segment-index="${index}"><span class="segment-number">${String(index + 1).padStart(2, '0')}</span><div>${context ? `<small class="segment-course">${escapeHTML(context)}</small>` : ''}<strong>${escapeHTML(segment.title || '课程片段')}</strong><span>${clockSecond(segment.startSecond)} – ${clockSecond(segment.endSecond)} · ${secondDuration(segment.endSecond - segment.startSecond)}</span>${Number(segment.totalSeconds) > 0 ? `<small class="segment-source">原视频总时长 ${clockSecond(segment.totalSeconds)}</small>` : ''}</div></div>`;
+    return `<div class="segment-row" data-segment-index="${index}"><span class="segment-number">${String(index + 1).padStart(2, '0')}</span><div>${context ? `<small class="segment-course">${escapeHTML(context)}</small>` : ''}<strong>${escapeHTML(segment.title || '课程片段')}</strong><span>${videoInterval(segment, task.activity === 'video')}${partial ? ` · ${secondDuration(segment.endSecond - segment.startSecond)}` : ''}</span>${partial && Number(segment.totalSeconds) > 0 ? `<small class="segment-source">原视频总时长 ${clockSecond(segment.totalSeconds)}</small>` : ''}</div></div>`;
   }).join('')}</div>`;
 }
 
 function taskDescription(task) {
-  if (typeof task.sessionFocus === 'string' && task.sessionFocus.trim()) return `本次参考重点：${task.sessionFocus.trim()}`;
+  if (typeof task.sessionFocus === 'string' && task.sessionFocus.trim()) return task.sessionFocus.trim();
   const segments = taskLearningSegments(task);
+  if (task.track === 'ydy' && task.sessionMinutes) {
+    const sessions = taskWorkSessions(task);
+    const index = sessions.findIndex(session => session.date === task.date);
+    if (sessions.length > 1 && index >= 0) return `第 ${index + 1}/${sessions.length} 次 · 同一模块，共用进度`;
+  }
   if (task.activity === 'video' || task.track === 'ls' && !task.activity) {
-    if (segments.length === 1) return `观看区间 ${clockSecond(segments[0].startSecond)} – ${clockSecond(segments[0].endSecond)}`;
+    if ((studioV1 || edoyunVideoOnly) && task.track === 'ydy' && task.summary) return task.summary;
+    if (segments.length === 1) return videoInterval(segments[0]) + (task.reviewMinutes ? ` · 复盘 ${formatDuration(task.reviewMinutes)}` : '');
+    if (task.track === 'ls' && segments.length > 1) {
+      return segments.map((segment, index) => `${index + 1}. ${videoInterval(segment, false)}`).join('　');
+    }
     if (segments.length > 1) return `${segments.length} 节课程 · 查看具体观看区间`;
   }
   if (task.steps?.length) return task.steps[0];
@@ -1308,17 +1365,22 @@ function taskDescription(task) {
 }
 
 function taskDetailSummary(task) {
-  const summary = String(task.summary || '').trim();
+  const summary = String(task.summary || '').trim().replace(/第\s*\d+\s*课已完成。$/, '');
+  if (summary.startsWith('模块之间按前置关系衔接') || summary.startsWith('与易道云老师沟通并确认定制简历后，按真实项目成果')) return '';
   if (summary.startsWith('本周目标：')) return summary.split('。')[0];
   if (/^(按标注的观看区间|先学习本周指定片段|本次用 40 分钟|本次只完成一个40分钟|40分钟只完成本项|周六前3小时|周六后2小时)/.test(summary)) return '';
   return summary;
+}
+
+function isVideoReview(task) {
+  return task.track === 'ls' && (task.activity === 'review' || task.reviewMinutes > 0);
 }
 
 function taskBudgetMarkup(task) {
   if (!task.budget) return '';
   const interview = task.track === 'review';
   const labels = [['videoMinutes', interview ? '题目与资料' : '课程观看'],
-    ['practiceMinutes', interview ? '面试准备' : task.track === 'ls' && task.activity === 'review' ? '课程复盘' : '实践练习'],
+    ['practiceMinutes', interview ? '面试准备' : isVideoReview(task) ? '课程复盘' : '实践练习'],
     ['bufferMinutes', interview ? '整理要点' : '补漏缓冲']];
   const active = labels.map(([key, label]) => ({ minutes: Math.max(0, Number(task.budget[key]) || 0), label })).filter(item => item.minutes > 0);
   if (active.length < 2) return '';
@@ -1334,14 +1396,14 @@ function taskBudgetMarkup(task) {
 function taskStepsMarkup(task) {
   const steps = Array.isArray(task.steps) ? task.steps : [];
   const deliverables = Array.isArray(task.deliverables) ? task.deliverables : [];
-  const review = task.track === 'ls' && task.activity === 'review';
+  const review = isVideoReview(task);
   const interview = task.track === 'review';
   const editableSteps = supportsPracticeProgress(task);
-  return (steps.length && !editableSteps ? `<section class="detail-section detail-steps"><h4>${isExternalConfirmation(task) ? '沟通核对内容' : isCareerPreparation(task) ? '材料整理步骤' : interview ? '面试准备步骤' : review ? '复盘步骤' : '实践步骤'}</h4><ol>${steps.map(step => `<li>${escapeHTML(step)}</li>`).join('')}</ol></section>` : '')
-    + (deliverables.length ? `<section class="detail-section detail-deliverables"><h4>${isExternalConfirmation(task) ? '沟通确认内容' : isCareerPreparation(task) ? '供老师沟通的材料' : interview ? '面试练习记录' : review ? '复盘记录' : '本次交付物'}</h4><ul>${deliverables.map(item => `<li>${escapeHTML(item)}</li>`).join('')}</ul></section>` : '');
+  return (steps.length && !editableSteps ? `<section class="detail-section detail-steps"><h4>${isExternalConfirmation(task) ? '沟通核对内容' : isCareerPreparation(task) ? '材料整理步骤' : interview ? '面试准备步骤' : review ? '复盘步骤' : task.studioUnits ? '学习步骤' : '实践步骤'}</h4><ol>${steps.map(step => `<li>${escapeHTML(step)}</li>`).join('')}</ol></section>` : '')
+    + (deliverables.length ? `<section class="detail-section detail-deliverables"><h4>${isExternalConfirmation(task) ? '沟通确认内容' : isCareerPreparation(task) ? '供老师沟通的材料' : interview ? '面试练习记录' : review ? '复盘记录' : task.studioUnits ? '单元验收' : '本次交付物'}</h4><ul>${deliverables.map(item => `<li>${escapeHTML(item)}</li>`).join('')}</ul></section>` : '');
 }
 
-function legacyTaskRecordMarkup(task, { readOnly = false } = {}) {
+function legacyTaskRecordMarkup(task) {
   const sources = legacyTaskRecords(task).filter(({ record }) => record.done || record.progress || record.evidence || Date.parse(record.updatedAt) > 0);
   if (!sources.length) return '';
   return `<section class="detail-section outline-content-section"><details><summary>重排前的学习记录 · ${sources.length} 项</summary>${sources.map(source => {
@@ -1352,7 +1414,7 @@ function legacyTaskRecordMarkup(task, { readOnly = false } = {}) {
     const completed = new Set(progress?.kind === 'practice' ? progress.completedSteps || [] : []);
     const steps = practice ? `<ol>${(source.task.steps || []).map((step, index) => `<li>${source.record.done || completed.has(index) ? '已完成' : '未完成'} · ${escapeHTML(step)}</li>`).join('')}</ol>` : '';
     const worked = progress?.kind === 'practice' && Number.isInteger(progress.workedMinutes) ? ` · 原累计投入 ${progress.workedMinutes} 分钟` : '';
-    const referenceHint = source.referenceOnly ? `<p class="detail-hint">${readOnly ? '原记录仅供追溯，不纳入当前计划的进度或完成门槛。' : source.task.activity === 'video' && task.activity === 'video' ? '旧版记录仅供追溯，不计入新版课程的观看进度或完成状态。' : '任务内容已调整，原记录仅供追溯，不计入当前任务的进度或完成状态；请按当前任务重新验收。'}</p>` : '';
+    const referenceHint = source.referenceOnly ? `<p class="detail-hint">${source.task.activity === 'video' && task.activity === 'video' ? '旧版记录仅供追溯，不计入新版课程的观看进度或完成状态。' : '任务内容已调整，原记录仅供追溯，不计入当前任务的进度或完成状态；请按当前任务重新验收。'}</p>` : '';
     return `<article><h4>${escapeHTML(source.task.title)}</h4>${referenceHint}<p>${source.record.done ? '原任务已完成' : '原任务未完成'}${position ? ` · ${position}` : ''}${worked}</p>${recordUpdateMarkup(source.task, 'detail-hint')}${steps}${progress?.note ? `<p>${recordTextMarkup(progress.note)}</p>` : ''}${source.record.evidence ? `<p>${recordTextMarkup(source.record.evidence)}</p>` : ''}</article>`;
   }).join('')}</details></section>`;
 }
@@ -1383,6 +1445,9 @@ function taskProgressNote(task, includeCompleted = false) {
   if (isExternalConfirmation(task)) return progress?.note?.trim() ? '已存沟通记录' : '';
   if (!progress) return '';
   if (progress.kind === 'video' && Number.isInteger(progress.segmentIndex) && Number.isInteger(progress.positionSecond)) {
+    if (task.reviewMinutes && !taskDone(task.id) && progress.positionSecond === taskLearningSegments(task).at(-1)?.endSecond) {
+      return '视频已看到结尾 · 待完成复盘';
+    }
     return `已存观看位置 · 第 ${progress.segmentIndex + 1} 节 ${clockSecond(progress.positionSecond)}`;
   }
   if (progress.kind === 'practice') {
@@ -1408,7 +1473,7 @@ function videoProgressMarkup(task) {
   const end = Math.max(start, Math.round(Number(segment.endSecond) || 0));
   const position = progress?.kind === 'video' && index === savedIndex && Number.isInteger(progress.positionSecond)
     ? Math.min(end, Math.max(start, progress.positionSecond)) : start;
-  return `<section class="resume-progress" data-progress-kind="video" aria-labelledby="resumeProgressHeading"><div class="resume-progress-head"><h4 id="resumeProgressHeading">${taskDone(task.id) ? '编辑观看位置' : '下次从这里继续'}</h4></div><div class="video-progress-fields"><label for="videoSegmentSelect">课节<select id="videoSegmentSelect">${segments.map((item, itemIndex) => `<option value="${itemIndex}"${itemIndex === index ? ' selected' : ''}>${itemIndex + 1}. ${escapeHTML(item.title || '课程片段')}</option>`).join('')}</select></label><label for="videoPositionText">原视频时间点<input id="videoPositionText" type="text" inputmode="numeric" autocomplete="off" value="${clockSecond(position)}" aria-describedby="videoPositionHint"></label></div><p id="videoPositionHint" class="resume-help">本节范围 ${clockSecond(start)} – ${clockSecond(end)}，填原视频上的时间。</p><input id="videoPositionInput" type="range" min="${start}" max="${end}" step="1" value="${position}" aria-label="原视频观看位置"><div class="video-progress-scale"><span>${clockSecond(start)}</span><output id="videoPositionValue" for="videoPositionInput">${clockSecond(position)}</output><span>${clockSecond(end)}</span></div>${progressConflictMarkup()}<div class="progress-editor-actions"><button class="secondary-btn" type="button" data-progress-action="save-video" disabled>保存观看位置</button>${taskDone(task.id) ? '<button class="text-btn" type="button" data-progress-action="cancel-edit">取消编辑</button>' : ''}</div></section>`;
+  return `<section class="resume-progress" data-progress-kind="video" aria-labelledby="resumeProgressHeading"><div class="resume-progress-head"><h4 id="resumeProgressHeading">${taskDone(task.id) ? '编辑观看位置' : '下次从这里继续'}</h4></div><div class="video-progress-fields"><label for="videoSegmentSelect"${segments.length === 1 ? ' hidden' : ''}>课节<select id="videoSegmentSelect">${segments.map((item, itemIndex) => `<option value="${itemIndex}"${itemIndex === index ? ' selected' : ''}>${itemIndex + 1}. ${escapeHTML(item.title || '课程片段')}</option>`).join('')}</select></label><label for="videoPositionText">原视频时间点<input id="videoPositionText" type="text" inputmode="numeric" autocomplete="off" value="${clockSecond(position)}" aria-describedby="videoPositionHint"></label></div><p id="videoPositionHint" class="sr-only">本节范围 ${clockSecond(start)} – ${clockSecond(end)}，填原视频上的时间。</p><input id="videoPositionInput" type="range" min="${start}" max="${end}" step="1" value="${position}" aria-label="原视频观看位置"><div class="video-progress-scale"><span>${clockSecond(start)}</span><output class="sr-only" id="videoPositionValue" for="videoPositionInput">${clockSecond(position)}</output><span>${clockSecond(end)}</span></div>${progressConflictMarkup()}<div class="progress-editor-actions"><button class="secondary-btn" type="button" data-progress-action="save-video" disabled>保存观看位置</button>${taskDone(task.id) ? '<button class="text-btn" type="button" data-progress-action="cancel-edit">取消编辑</button>' : ''}</div></section>`;
 }
 
 function practiceRecordingLimit(workedMinutes) {
@@ -1483,6 +1548,8 @@ function highlightSearchText(value, words) {
 function searchMatchMarkup(task, words) {
   const specific = words.filter(word => !['零声', '易道云', '项目', '课程', '课程计划', '项目深化', '作品打磨', '面试', '面试准备'].includes(word));
   if (!specific.length) return '';
+  // A lesson card already shows all of its titles and exact intervals.
+  if (task.track === 'ls' && specific.some(word => task.title.toLocaleLowerCase().includes(word))) return '';
   const matches = taskLearningSegments(task).map((segment, index) => ({ segment, index })).filter(({ segment }) =>
     specific.some(word => [segment.title, segment.chapterTitle, segment.courseTitle].filter(Boolean).join(' ').toLocaleLowerCase().includes(word)));
   if (matches.length) return `<div class="search-match-context"><span>匹配课节</span>${matches.slice(0, 2).map(({ segment, index }) => `<button type="button" data-task-action="details" data-detail-segment="${index}">${highlightSearchText(segment.title, words)}<small>${clockSecond(segment.startSecond)} – ${clockSecond(segment.endSecond)}</small></button>`).join('')}${matches.length > 2 ? `<small>另有 ${matches.length - 2} 节匹配 · 在详情中查看</small>` : ''}</div>`;
@@ -1491,7 +1558,8 @@ function searchMatchMarkup(task, words) {
     ...(task.deliverables || []).map(text => ({ text, section: 'deliverables', label: '匹配成果' }))
   ].find(item => specific.some(word => item.text.toLocaleLowerCase().includes(word)));
   if (match && !taskDescription(task).includes(match.text)) return `<div class="search-match-context"><span>${match.label}</span><button type="button" data-task-action="details" data-detail-section="${match.section}">${highlightSearchText(match.text, words)}</button></div>`;
-  if (task.summary && specific.some(word => task.summary.toLocaleLowerCase().includes(word)) && !specific.some(word => [task.title, taskDescription(task)].join(' ').toLocaleLowerCase().includes(word))) return `<div class="search-match-context"><span>匹配说明</span><p>${highlightSearchText(task.summary, words)}</p></div>`;
+  const summary = taskDetailSummary(task);
+  if (summary && specific.some(word => summary.toLocaleLowerCase().includes(word)) && !specific.some(word => [task.title, taskDescription(task)].join(' ').toLocaleLowerCase().includes(word))) return `<div class="search-match-context"><span>匹配说明</span><p>${highlightSearchText(summary, words)}</p></div>`;
   return '';
 }
 
@@ -1510,7 +1578,7 @@ function taskMarkup(task, expanded = false, words = [], context = {}) {
   return `<article class="task-card${done ? ' is-done' : ''}${task.track === 'ydy' ? ' is-project' : ''}${expanded ? ' is-focus today-task' : ''}" data-task-id="${escapeHTML(task.id)}">
     ${expanded ? '' : isExternalConfirmation(task) || blocked ? `<button class="check${done ? ' done' : ''}" type="button" data-task-action="details" aria-label="查看记录：${escapeHTML(displayTitle(task))}">${icon(done ? 'check' : 'edit')}</button>` : module ? `<button class="check${done ? ' done' : ''}" type="button" ${done || awaitingReview ? 'data-task-action="details"' : 'data-progress-action="record-session"'} aria-label="${done ? '查看模块记录' : awaitingReview ? '核对模块成果' : '记录本次学习'}：${escapeHTML(displayTitle(task))}">${icon(done ? 'check' : awaitingReview ? 'arrow' : 'edit')}</button>` : `<button class="check${done ? ' done' : ''}" type="button" data-task-action="toggle" aria-pressed="${done}" aria-label="${done ? '取消完成' : '完成打卡'}：${escapeHTML(displayTitle(task))}">${done ? icon('check') : ''}</button>`}
     <div class="task-content"><div class="task-meta"><span class="track ${task.track}">${escapeHTML(displayTrackName(task))}</span><span class="duration-chip">${escapeHTML(duration)}</span>${done ? '<span class="done-label">已完成</span>' : ''}</div>
-    <button class="task-title" type="button" data-task-action="details">${highlightSearchText(displayTitle(task), words)}</button><p class="task-desc">${highlightSearchText(taskDescription(task), words)}</p>${words.length ? searchMatchMarkup(task, words) : ''}${progressNote ? `<p class="task-progress-note">${escapeHTML(progressNote)}</p>` : ''}${prerequisites.length ? `<p class="continue-prerequisite">${escapeHTML(prerequisiteWarning(task, todayISO(), prerequisites))}</p>` : ''}${courseAccessMarkup(task)}${expanded && !isRequiredTask(task) ? `<p class="detail-hint">${optionalTaskHint()}</p>` : ''}${expanded && task.track === 'ls' && task.activity !== 'practice' && task.segments?.length > 1 ? segmentMarkup(task) : ''}${isExternalConfirmation(task) || blocked ? expanded ? `<button class="primary" type="button" data-task-action="details">${isExternalConfirmation(task) ? '记录沟通与简历确认' : '查看前置要求'}${icon('arrow')}</button>` : '' : expanded && awaitingReview ? `<div class="focus-actions"><button class="primary" type="button" data-task-action="details" data-detail-section="deliverables">核对成果并完成模块${icon('arrow')}</button><button class="text-btn" type="button" data-progress-action="record-session">追加实际记录</button><p class="detail-hint">已达到暂估时长，请核对实际产物后确认完成；不会按累计时长自动打卡。</p></div>` : session ? `<div class="focus-actions"><button class="primary" type="button" data-progress-action="record-session">记录本次 ${formatDuration(session)}${icon('edit')}</button><button class="text-btn" type="button" data-task-action="details" data-detail-section="deliverables">核对成果${icon('arrow')}</button></div>` : expanded ? `<button class="primary" type="button" data-task-action="toggle" aria-pressed="${done}">${done ? '取消完成' : '完成打卡'}${icon(done ? 'check' : 'arrow')}</button>` : ''}</div>
+    <button class="task-title" type="button" data-task-action="details">${highlightSearchText(displayTitle(task), words)}</button><p class="task-desc">${highlightSearchText(taskDescription(task), words)}</p>${words.length ? searchMatchMarkup(task, words) : ''}${progressNote ? `<p class="task-progress-note">${escapeHTML(progressNote)}</p>` : ''}${prerequisites.length ? `<p class="continue-prerequisite">${escapeHTML(prerequisiteWarning(task, context.date || todayISO(), prerequisites))}</p>` : ''}${courseAccessMarkup(task)}${expanded && !isRequiredTask(task) ? `<p class="detail-hint">${optionalTaskHint()}</p>` : ''}${isExternalConfirmation(task) || blocked ? expanded ? `<button class="primary" type="button" data-task-action="details">${isExternalConfirmation(task) ? '记录沟通与简历确认' : '查看前置要求'}${icon('arrow')}</button>` : '' : expanded && awaitingReview ? `<div class="focus-actions"><button class="primary" type="button" data-task-action="details" data-detail-section="deliverables">核对成果并完成模块${icon('arrow')}</button><button class="text-btn" type="button" data-progress-action="record-session">追加实际记录</button><p class="detail-hint">已达到暂估时长，请核对实际产物后确认完成；不会按累计时长自动打卡。</p></div>` : session ? `<div class="focus-actions"><button class="primary" type="button" data-progress-action="record-session">记录本次 ${formatDuration(session)}${icon('edit')}</button><button class="text-btn" type="button" data-task-action="details" data-detail-section="deliverables">核对成果${icon('arrow')}</button></div>` : expanded ? `<button class="primary" type="button" data-task-action="toggle" aria-pressed="${done}">${done ? '取消完成' : '完成打卡'}${icon(done ? 'check' : 'arrow')}</button>` : ''}</div>
     </article>`;
 }
 
@@ -1540,7 +1608,7 @@ function render() {
 }
 
 function progressTrackLabel(track) {
-  return { ls: '零声课程', ydy: '易道云 / 项目', review: DATA.careerWorkflow ? '沟通材料与面试' : '面试准备' }[track] || '';
+  return { ls: '零声课程', ydy: edoyunLabel, review: DATA.careerWorkflow ? '沟通材料与面试' : '面试准备' }[track] || '';
 }
 
 function normalizeProgressListScope(value) {
@@ -1682,33 +1750,25 @@ function onDemandTasksMarkup(tasks) {
   return `<section class="detail-section" data-on-demand-tasks><h3>按需补漏</h3><p class="detail-hint">发现对应缺口时再执行；没有缺口可不打卡。这些记录独立保存，不计入固定日程或必修完成门槛。</p>${tasks.map(task => taskMarkup(task, false)).join('')}</section>`;
 }
 
-function optionalExtensionsMarkup() {
-  const extensions = Array.isArray(DATA.optionalExtensions) ? DATA.optionalExtensions.filter(item => item?.title) : [];
-  if (!extensions.length) return '';
-  return `<section class="detail-section" data-optional-extensions><details><summary>后续可选方向 · ${extensions.length} 个${icon('chevron')}</summary><p class="detail-hint">按求职方向和实际需要选择；这些内容不安排固定日期，不纳入本轮必修任务或求职准备门槛。</p>${extensions.map(extension => `<article data-optional-extension-id="${escapeHTML(extension.id)}"><h4>${escapeHTML(extension.title)}</h4>${extension.summary ? `<p>${escapeHTML(extension.summary)}</p>` : ''}${Array.isArray(extension.topics) && extension.topics.length ? `<ul>${extension.topics.map(topic => `<li>${escapeHTML(topic)}</li>`).join('')}</ul>` : ''}${legacyTaskRecordMarkup(extension, { readOnly: true })}${historicalMilestoneReviewsMarkup(extension, { readOnly: true })}</article>`).join('')}</details></section>`;
-}
-
 function careerWorkflowMarkup() {
   const workflow = careerWorkflowState();
   if (!workflow || !['all', 'review'].includes(trackFilter)) return '';
-  const teacherStatus = workflow.teacherConfirmed ? '已确认' : !allLearningComplete() ? '先完成课程与项目'
+  const teacherStatus = workflow.teacherConfirmed ? '已确认' : !allLearningComplete() ? '先完成全部学习任务'
     : workflow.preparationComplete ? '可以沟通' : '材料齐后进行';
   const interviewDone = workflow.interviews.filter(task => taskDone(task.id)).length;
   const sections = [
-    { id:'teacher', title:'与老师沟通定制简历', status:teacherStatus, tasks:[workflow.teacher].filter(Boolean),
-      hint:'提交四项目与技能材料，沟通并核对老师定制的简历。' },
-    { id:'interviews', title:'面试准备', status:workflow.teacherConfirmed ? `${interviewDone} / ${workflow.interviews.length} 已完成` : '确认简历后开始', tasks:workflow.interviews,
-      hint:'确认简历后，按顺序准备技术问答、项目讲解和模拟面试。' }
+    { id:'teacher', title:'与老师沟通定制简历', status:teacherStatus, tasks:[workflow.teacher].filter(Boolean) },
+    { id:'interviews', title:'面试准备', status:workflow.teacherConfirmed ? `${interviewDone} / ${workflow.interviews.length} 已完成` : '确认简历后开始', tasks:workflow.interviews }
   ];
   return `<section class="career-next-sections" data-career-workflow>${sections.map(section => {
     const visible = section.tasks.filter(taskMatchesStatus);
-    return `<details class="career-section" data-career-section="${section.id}"${careerOpenSections.has(section.id) ? ' open' : ''}><summary id="career-section-${section.id}"><span><strong>${section.title}</strong><small>${section.status}</small></span>${icon('chevron')}</summary><div class="career-section-body"><p class="detail-hint">${section.hint}</p>${visible.length ? `<div class="day-tasks">${visible.map(task => taskMarkup(task, false)).join('')}</div>` : '<p class="detail-hint">没有符合当前状态筛选的任务。</p>'}</div></details>`;
+    return `<details class="career-section" data-career-section="${section.id}"${careerOpenSections.has(section.id) ? ' open' : ''}><summary id="career-section-${section.id}"><span><strong>${section.title}</strong><small>${section.status}</small></span>${icon('chevron')}</summary><div class="career-section-body">${visible.length ? `<div class="day-tasks">${visible.map(task => taskMarkup(task, false)).join('')}</div>` : '<p class="detail-hint">没有符合当前状态筛选的任务。</p>'}</div></details>`;
   }).join('')}</section>`;
 }
 function plannerSearchTasksMarkup(tasks, words) {
   const fixed = tasks.filter(task => !isUnscheduledCareerTask(task));
   const floating = tasks.filter(isUnscheduledCareerTask);
-  return Array.from(new Set(fixed.map(task => task.date))).map(date => plannerDayMarkup(date, fixed.filter(task => task.date === date), false, words)).join('')
+  return Array.from(new Set(fixed.map(task => task.date))).map(date => plannerDayMarkup(date, fixed.filter(task => task.date === date), words)).join('')
       + (floating.length ? `<section class="career-workflow"><h3>按沟通进度推进</h3>${floating.map(task => taskMarkup(task, false, words)).join('')}</section>` : '');
 }
 
@@ -1753,8 +1813,12 @@ function openProgressTarget(track, project = '') {
   const scope = normalizeProgressListScope({ phase: selectedProgressPhase, track, project });
   if (!scope) return;
   const tasks = progressScopeTasks(scope);
-  const task = tasks.find(task => !taskDone(task.id));
-  if (!task) { openProgressRecords(track, project); return; }
+  const task = tasks.find(task => !confirmedProjects.has(task.projectId) && !taskDone(task.id));
+  if (!task) {
+    if (tasks.some(item => taskDone(item.id))) openProgressRecords(track, project);
+    else openProgressOutline(track, project);
+    return;
+  }
   changeLocation(() => {
     resetPlannerFilters(); trackFilter = track; selectWeek(task.week);
     focusPlannerTask(task.id);
@@ -1764,32 +1828,37 @@ function openProgressTarget(track, project = '') {
 function renderSummary() {
   const phase = planPhases.find(item => item.id === selectedProgressPhase) || planPhases[0];
   const phaseTasks = requiredTasks().filter(task => phaseForWeek(task.week).id === phase.id);
-  const done = phaseTasks.filter(task => taskDone(task.id)).length;
+  // Overall learning includes personal confirmation. The linked counters
+  // below remain counts of real check-ins, with no synthesized records.
+  const done = phaseTasks.filter(task => confirmedProjects.has(task.projectId) || taskDone(task.id)).length;
   const value = percent(done, phaseTasks.length);
   const required = requiredTasks();
-  const overallDone = required.filter(task => taskDone(task.id)).length;
+  const confirmed = required.filter(task => confirmedProjects.has(task.projectId) && !taskDone(task.id)).length;
+  const overallDone = required.filter(task => taskDone(task.id)).length + confirmed;
   const optional = allTasks.filter(task => !isRequiredTask(task));
   const projects = (DATA.milestones || []).filter(milestone => milestone.kind === 'project');
-  const parallel = (DATA.milestones || []).filter(milestone => milestone.kind === 'parallel');
-  $('pageTitle').textContent = { overview: '今日学习', planner: '学习计划', milestones: '关键里程碑' }[selectedView];
-  $('pageSubtitle').textContent = selectedView === 'milestones'
-    ? `${projects.length} 个项目目标 · ${parallel.length} 个课程与求职目标 · ${planPhases.map(phase => `${phase.label} ${phase.countLabel || `${phaseWeeks(phase).length} 周`}`).join('＋')}`
-    : rhythmDescription(selectedView === 'planner' ? selectedWeekData() : currentWeek(), selectedView === 'planner' ? null : todayISO());
+  $('pageTitle').textContent = { overview: '今日学习', planner: '学习计划', milestones: '里程碑' }[selectedView];
+  const subtitle = $('pageSubtitle');
+  const zeroVoiceDone = !requiredLearningTasks().some(task => task.track === 'ls' && !taskDone(task.id));
+  subtitle.textContent = selectedView !== 'overview' ? ''
+    : studioV1 ? '' : !edoyunVideoOnly ? rhythmDescription()
+    : !zeroVoiceDone ? ''
+    : activeProjectLearningGroup() ? '全部学习完成后再整理求职材料'
+    : careerWorkflowState()?.teacherConfirmed ? '' : phaseScheduleCaption(planPhases.find(phase => phase.id === 'career') || {});
+  subtitle.hidden = !subtitle.textContent;
   if ($('allWeeksLabel')) $('allWeeksLabel').textContent = `${selectedPhaseData().label} · ${selectedPhaseData().countLabel || `全部 ${phaseWeeks().length} 周`}`;
-  $('progressHeading').textContent = `${phase.label}进度`;
   $('progressPhaseSwitch').innerHTML = planPhases.map(item => `<button id="progress-phase-${escapeHTML(item.id)}" type="button" data-progress-phase="${escapeHTML(item.id)}" aria-pressed="${item.id === selectedProgressPhase}">${escapeHTML(item.label)}</button>`).join('');
   $('doneDays').textContent = done;
   $('totalDays').textContent = phaseTasks.length;
-  $('overallProgressSummary').textContent = `全计划${optional.length ? '必修' : ''} ${overallDone} / ${required.length} 项 · ${percent(overallDone, required.length)}%${optional.length ? ` · ${optionalCompletionSummary(optional)}` : ''}`;
+  $('overallProgressSummary').textContent = `全计划${optional.length ? '必修' : ''} ${overallDone} / ${required.length} 项 · ${percent(overallDone, required.length)}%${confirmed ? ` · 含 ${confirmed} 项已确认学完` : ''}${optional.length ? ` · ${optionalCompletionSummary(optional)}` : ''}`;
   $('progressPct').textContent = `${value}%`;
-  $('progressPercentText').textContent = `${value}%`;
   $('progressBar').style.width = `${value}%`;
   $('progressBar').parentElement.setAttribute('aria-valuenow', value);
   $('progressBar').parentElement.setAttribute('aria-label', `${phase.label}任务完成进度`);
   const projectProgressOpen = $('projectProgressDetails')?.open || false;
   if ($('trackProgress')) $('trackProgress').innerHTML = [
     ['ls', allTasks.some(task => task.track === 'ls' && task.activity === 'review') ? '零声课程与复盘' : allTasks.some(task => task.track === 'ls' && task.activity === 'practice') ? '零声课程与练习' : '零声课程'],
-    ['ydy', '易道云 / 项目'], ['review', DATA.careerWorkflow ? '沟通材料与面试' : '面试准备']
+    ['ydy', edoyunLabel], ['review', DATA.careerWorkflow ? '沟通材料与面试' : '面试准备']
   ].filter(([track]) => phaseTasks.some(task => task.track === track)).map(([track, label]) => {
     const tasks = phaseTasks.filter(task => task.track === track);
     const completed = tasks.filter(task => taskDone(task.id)).length;
@@ -1799,27 +1868,31 @@ function renderSummary() {
       const projectTasks = progressScopeTasks(projectScope);
       if (!projectTasks.length) return '';
       const projectDone = projectTasks.filter(task => taskDone(task.id)).length;
-      return `<div class="project-progress-row" data-progress-project-id="${escapeHTML(project.id)}"><button id="progress-project-${escapeHTML(project.id)}" class="progress-target" type="button" data-progress-project="${escapeHTML(project.id)}" title="定位${escapeHTML(project.name)}的任务">${escapeHTML(project.name)}</button>${progressCountButtons(projectScope, projectTasks, `progress-project-completed-${escapeHTML(project.id)}`)}<div class="track-meter" aria-hidden="true"><span style="width:${percent(projectDone, projectTasks.length)}%"></span></div></div>`;
+      return `<div class="project-progress-row" data-progress-project-id="${escapeHTML(project.id)}"><button id="progress-project-${escapeHTML(project.id)}" class="progress-target" type="button" data-progress-project="${escapeHTML(project.id)}" title="定位${escapeHTML(project.name)}的任务">${escapeHTML(project.name)}${project.confirmedAt ? ' · 已学完' : ''}</button>${progressCountButtons(projectScope, projectTasks, `progress-project-completed-${escapeHTML(project.id)}`)}<div class="track-meter" aria-hidden="true"><span style="width:${percent(projectDone, projectTasks.length)}%"></span></div></div>`;
     }).join('')}</details>` : '';
     return `<div class="track-progress-item ${track}"><div class="track-progress-label"><button id="progress-track-${track}" class="progress-target" type="button" data-progress-track="${track}" title="定位${escapeHTML(label)}的任务">${label}</button>${progressCountButtons(scope, tasks, `progress-completed-${track}`)}</div><div class="track-meter" aria-hidden="true"><span style="width:${percent(completed, tasks.length)}%"></span></div>${projectDetails}</div>`;
   }).join('');
   const date = todayISO();
   const visibleWeek = currentWeek();
   if ($('todayProgressSummary')) $('todayProgressSummary').innerHTML = `<button type="button" data-overview-jump="week">${date < DATA.weeks[0].start ? '首周' : date > DATA.weeks.at(-1).end ? openEndedCareerPhase() ? '材料参考周' : '末周' : '本周'} ${taskCompletionLabel(scheduledTasksForWeek(visibleWeek), '')}</button><span aria-hidden="true">·</span><button type="button" data-overview-jump="progress">${escapeHTML(phase.label)}打卡 ${done} / ${phaseTasks.length}</button>`;
-  $('currentWeek').textContent = date < DATA.weeks[0].start ? '待开始' : date > DATA.weeks.at(-1).end ? openEndedCareerPhase() ? '求职按进度推进' : '学习期结束' : phaseWeekLabel(currentWeek());
-  $('planNotes').innerHTML = (DATA.notes || []).map(note => `<p class="note">${escapeHTML(note)}</p>`).join('');
   const rhythm = planRhythm();
   $('planSummary').innerHTML = [
-    ['零声首轮完课', formatDate(rhythm.zeroVoiceCompletionDate, true)],
-    ['易道云课节完成', formatDate(rhythm.lessonCompletionDate, true)],
+    ['零声完课', formatDate(rhythm.zeroVoiceCompletionDate, true)],
+    [rhythm.studioSourceEndDate ? '易道云视频学完' : '易道云完课', formatDate(rhythm.lessonCompletionDate, true)],
+    ...(rhythm.studioSourceEndDate ? [['原工程验收', formatDate(rhythm.studioSourceEndDate, true)]] : []),
     ...(rhythm.practiceCompletionDate ? [['配套练习收尾', formatDate(rhythm.practiceCompletionDate, true)]] : []),
-    ['全部课程最晚收尾', formatDate(rhythm.courseDeadline, true)],
-    ...(rhythm.projectEndDate ? [['项目推进至', formatDate(rhythm.projectEndDate, true)]] : []),
-    ...(rhythm.careerPreparationStartDate ? [['沟通材料参考周起', formatDate(rhythm.careerPreparationStartDate, true)]] : []),
+    ...(rhythm.projectEndDate ? [[studioV1 ? 'V1.0 完成' : '项目推进至', formatDate(rhythm.projectEndDate, true)]] : []),
+    ...(rhythm.careerPreparationStartDate ? [['求职材料整理', formatDate(rhythm.careerPreparationStartDate, true)]] : []),
+    ['最晚完课', formatDate(rhythm.courseDeadline, true)],
     ...(rhythm.interviewStartDate && rhythm.interviewCompletionDate
-      ? [['集中面试准备', `${formatDate(rhythm.interviewStartDate, true)} – ${formatDate(rhythm.interviewCompletionDate, true)}`]] : [])
-  ].map(([label, value]) => `<div class="summary-item"><span class="summary-label">${label}</span><strong class="summary-value">${value}</strong></div>`).join('') + (DATA.completedProjects || []).map(project => `<div class="summary-item"><span class="summary-label">已完成项目</span><span class="badge done">${icon('check')}${escapeHTML(project.name)}</span></div>`).join('');
+      ? [['集中面试准备', `${formatDate(rhythm.interviewStartDate, true)} – ${formatDate(rhythm.interviewCompletionDate, true)}`]] : []),
+    ...(rhythm.courseAccessDeadline ? [['课程有效期至', formatDate(rhythm.courseAccessDeadline, true)]] : [])
+  ].map(([label, value]) => `<div class="summary-item"><span class="summary-label">${label}</span><strong class="summary-value">${value}</strong></div>`).join('');
 }
+
+// Reserve time is part of weekday capacity, never a task or prerequisite.
+const studioBuffers = new Map(DATA.weeks.flatMap(week =>
+  (week.studioBuffers || []).map(slot => [slot.date, slot.minutes])));
 
 function renderToday() {
   const date = todayISO();
@@ -1828,16 +1901,21 @@ function renderToday() {
   const after = date > DATA.weeks.at(-1).end;
   const day = new Date(date + 'T00:00:00Z').getUTCDay();
   const weekend = day === 0 || day === 6;
-  $('todayHeading').innerHTML = `<span class="section-index">01</span>${before ? '接下来学习' : '今日任务'}`;
+  $('todayHeading').innerHTML = `${before ? '接下来学习' : '今日任务'}`;
   $('todayDate').textContent = `${formatDate(date)} · ${['周日', '周一', '周二', '周三', '周四', '周五', '周六'][day]}`;
+  const buffer = studioBuffers.get(date);
   const selection = todayLearningSelection(date);
   const tasks = selection.tasks;
-  if (selection.redirected && (tasks.length || selection.pendingVideo)) $('todayHeading').innerHTML = `<span class="section-index">01</span>${selection.optional ? '机动续学' : '当前待学'}`;
+  if (selection.redirected && (tasks.length || selection.pendingVideo)) $('todayHeading').innerHTML = `${selection.optional ? '机动续学' : '当前待学'}`;
   if (tasks.length) {
     const completed = tasks.every(task => taskDone(task.id));
     $('todayHint').textContent = selection.redirected
-      ? `${selection.reason}显示当前待学内容，${tasks.some(isUnscheduledCareerTask) ? '安排' : '原计划'} ${[...new Set(tasks.map(task => taskPlanDateLabel(task)))].join('、')}。`
-      : completed ? '今日任务已全部打卡。' : tasks.length > 1 ? `今日合计 ${formatDuration(totalTaskMinutes(tasks))} · ${tasks.length} 项任务` : '';
+      ? `${selection.reason}${tasks.some(isUnscheduledCareerTask) ? '安排' : '原计划'} ${[...new Set(tasks.map(task => taskPlanDateLabel(task)))].join('、')}。`
+      : completed ? '' : tasks.length > 1 ? `今日合计 ${formatDuration(totalTaskMinutes(tasks))} · ${tasks.length} 项任务` : '';
+    if (buffer && tasks.some(task => task.track === 'ydy')) {
+      const reserve = `机动 ${formatDuration(buffer)}`;
+      $('todayHint').textContent = [$('todayHint').textContent, reserve].filter(Boolean).join(' · ');
+    }
     $('todayHint').hidden = !$('todayHint').textContent;
     $('todayBox').innerHTML = tasks.map(task => taskMarkup(task, true, [], { date })).join('');
     return;
@@ -1854,7 +1932,7 @@ function renderToday() {
   $('todayHint').textContent = after && openEndedCareerPhase() ? '固定材料参考周已过，老师沟通与面试仍按实际进度推进。' : after ? `计划已于 ${formatDate(DATA.weeks.at(-1).end, true)}结束；待补任务请在下方“继续学习”中查看。`
     : before ? `${formatDate(DATA.weeks[0].start)}开始`
     : day === 0 ? ''
-    : day === 6 && allLearningComplete() && DATA.careerWorkflow?.projectPreparationTaskIds?.length ? '周六可整理技能材料；技能整理完成后也可继续项目梳理。' : day === 6 ? '周六用于易道云课程和项目，继续学习可查看尚未完成的内容。'
+    : day === 6 && allLearningComplete() && DATA.careerWorkflow?.projectPreparationTaskIds?.length ? '周六可整理技能材料；技能整理完成后也可继续项目梳理。' : day === 6 && !studioV1 ? '周六可在下方继续学习易道云课程。'
     : '';
   $('todayHint').hidden = !$('todayHint').textContent;
   // Calendar-free days remain unassigned; backlog and ahead-of-plan work belong to Continue.
@@ -1862,11 +1940,11 @@ function renderToday() {
   if (next) {
     $('todayBox').innerHTML = `<article class="focus-preview" data-task-id="${escapeHTML(next.id)}"><div class="focus-context"><span class="focus-status">${before ? '计划待开始' : '下一项待完成'}</span><span>${formatDate(next.date)} · ${next.day}</span></div><h3 class="focus-title">${escapeHTML(displayTitle(next))}</h3><div class="focus-meta"><span class="track ${next.track}">${escapeHTML(displayTrackName(next))}</span><span class="duration-chip">${escapeHTML(taskDuration(next))}</span></div><p class="focus-description">${escapeHTML(taskDescription(next))}</p><div class="focus-actions"><button class="primary" type="button" data-task-action="details">${next.track === 'ls' && (!next.activity || next.activity === 'video') ? '查看课程详情' : '查看任务详情'}${icon('arrow')}</button><button class="text-btn" type="button" data-week="${next.week}">查看整周安排 <span aria-hidden="true">→</span></button></div></article>`;
   } else {
-    const title = after ? '今天没有固定任务' : day === 0 ? '周日机动' : requiredTasks().every(task => taskDone(task.id)) ? '本轮学习安排已完成' : period?.title || '今天没有固定任务';
-    const description = after && openEndedCareerPhase() ? '可以继续整理沟通材料、记录老师反馈，或在简历确认后准备面试。' : after ? '课程与项目排期已结束；下方仍可按实际进度补学。'
-      : weekend ? `可以继续易道云${coursesClosed ? '项目' : '课程或项目'}，也可以休息；不安排零声。`
+    const title = buffer ? `Course Studio · 机动 ${formatDuration(buffer)}` : after ? '今天没有固定任务' : day === 0 ? '周日机动' : requiredTasks().every(task => taskDone(task.id)) ? '本轮学习安排已完成' : period?.title || '今天没有固定任务';
+    const description = buffer ? '用于排障或补课，按计划完成后可以休息。' : after && openEndedCareerPhase() ? '可以继续整理沟通材料、记录老师反馈，或在简历确认后准备面试。' : after ? '课程与项目排期已结束；下方仍可按实际进度补学。'
+      : weekend && studioV1 ? '今天可以休息。' : weekend ? coursesClosed || !activeProjectLearningGroup() ? '今天可以休息。' : '可以休息，也可以继续易道云课程。不安排零声。'
       : period ? `${formatDate(period.start)} – ${formatDate(period.end)} · ${period.title}` : '在学习计划中查看课程、复盘和项目记录。';
-    $('todayBox').innerHTML = `<article class="focus-preview is-rest"><div class="focus-context"><span class="focus-status">${after ? '无固定排期' : weekend ? '无固定任务' : '学习回顾'}</span></div><h3 class="focus-title">${escapeHTML(title)}</h3><p class="focus-description">${escapeHTML(description)}</p><div class="focus-actions"><button class="primary" type="button" data-week="${currentWeek().week}"${weekend && !after ? ' data-track="ydy"' : ''}>${after ? '查看最后一周' : weekend ? '查看本周项目' : '查看学习计划'}${icon('arrow')}</button></div></article>`;
+    $('todayBox').innerHTML = `<article class="focus-preview is-rest"><div class="focus-context"><span class="focus-status">${after ? '无固定排期' : buffer ? '无需打卡' : weekend ? '无固定任务' : '学习回顾'}</span></div><h3 class="focus-title">${escapeHTML(title)}</h3><p class="focus-description">${escapeHTML(description)}</p><div class="focus-actions"><button class="primary" type="button" data-week="${currentWeek().week}"${weekend && !after ? ' data-track="ydy"' : ''}>${after ? '查看最后一周' : weekend ? '查看本周项目' : '查看学习计划'}${icon('arrow')}</button></div></article>`;
   }
 }
 
@@ -1892,7 +1970,7 @@ function serialProjectNotice(activeProject) {
 }
 
 function courseAccessState(task, date = todayISO()) {
-  if (task?.track !== 'ydy' || task.activity !== 'video' || taskDone(task.id)) return null;
+  if (task?.track !== 'ydy' || task.activity !== 'video' || taskDone(task.id) || confirmedProjects.has(task.projectId)) return null;
   const project = projectLearningGroup(task);
   const scope = (DATA.projectLearningScope || []).find(item => typeof item === 'object' && item.projectId === project);
   const expiresAt = String(scope?.expiresAt || planRhythm().courseAccessDeadline || '').slice(0, 10);
@@ -1901,28 +1979,28 @@ function courseAccessState(task, date = todayISO()) {
   const day = new Date(`${date}T00:00:00Z`).getUTCDay();
   const nextSaturday = dateAt(date, (6 - day + 7) % 7);
   const expired = date > expiresAt;
-  return { project, expiresAt, daysRemaining, expired, expiresBeforeSaturday: !expired && expiresAt < nextSaturday };
+  return { project, expiresAt, daysRemaining, expired, expiresBeforeSaturday: !studioV1 && !expired && expiresAt < nextSaturday };
 }
 
-function courseAccessMessage(task, date = todayISO()) {
-  const access = courseAccessState(task, date);
+function courseAccessMessage(task, date = todayISO(), access = courseAccessState(task, date)) {
   if (!access) return '';
   const end = formatDate(access.expiresAt, true);
   return access.expired
     ? `平台课程已于 ${end} 到期，请先确认能否继续访问；如已保存笔记、代码或课程资料，可继续核对和复习。`
-    : `平台课程有效至 ${end}${access.daysRemaining === 0 ? '，今天是最后一天' : ''}；请在有效期内完成未学课节。`;
+    : access.daysRemaining <= 7 ? `平台课程有效至 ${end}${access.daysRemaining === 0 ? '，今天是最后一天' : ''}。` : '';
 }
 
 function courseAccessMarkup(task, date = todayISO()) {
   const access = courseAccessState(task, date);
-  return access ? `<p class="continue-prerequisite" data-course-access="${access.expired ? 'expired' : 'active'}" data-expires-at="${access.expiresAt}">${escapeHTML(courseAccessMessage(task, date))}</p>` : '';
+  const message = courseAccessMessage(task, date, access);
+  return message ? `<p class="continue-prerequisite" data-course-access="${access.expired ? 'expired' : 'active'}" data-expires-at="${access.expiresAt}">${escapeHTML(message)}</p>` : '';
 }
 
 function pendingCourseReminder(task, date = todayISO()) {
   const access = courseAccessState(task, date);
   return access?.expired ? { title: '平台课程已到期', description: courseAccessMessage(task, date) }
     : access?.expiresBeforeSaturday ? { title: '课程即将到期，请先确认补课安排', description: `${courseAccessMessage(task, date)}本周六已超过有效期，不自动改排工作日视频。` }
-      : { title: '待补课程留到周六', description: `${projectLearningName(projectLearningGroup(task))}还有课程未打卡，工作日不自动改排视频。${courseAccessMessage(task, date)}` };
+      : { title: '待补课程留到周六', description: `${projectLearningName(projectLearningGroup(task))}还有视频未打卡。${courseAccessMessage(task, date)}` };
 }
 
 function activeProjectLearningGroup() {
@@ -1931,7 +2009,8 @@ function activeProjectLearningGroup() {
 }
 
 function serialProjectTasks(tasks, activeProject = activeProjectLearningGroup()) {
-  return activeProject ? tasks.filter(task => task.track !== 'ydy' || projectLearningGroup(task) === activeProject) : tasks;
+  return tasks.filter(task => task.track !== 'ydy' || (!confirmedProjects.has(task.projectId)
+    && (!activeProject || projectLearningGroup(task) === activeProject)));
 }
 
 function todayLearningSelection(date = todayISO()) {
@@ -1942,6 +2021,18 @@ function todayLearningSelection(date = todayISO()) {
     && activeProject && order.indexOf(projectLearningGroup(task)) > order.indexOf(activeProject)).map(projectLearningGroup))];
   const weekday = isLearningWeekday(date);
   const learningComplete = allLearningComplete();
+  // Keep a day's check-ins together. Backlogs stay on their own track, with
+  // ahead-of-plan work available in Continue rather than filling a free day.
+  if (studioV1 && !learningComplete && date >= DATA.planRhythm.scheduleFrom) {
+    const track = weekday ? 'ydy' : 'ls';
+    const today = scheduled.filter(task => task.track === track);
+    if (!weekday && new Date(date + 'T00:00:00Z').getUTCDay() === 0) return { tasks: [], activeProject, blockedProjects };
+    const { next, eligibleTasks } = learningRecommendation(track, date);
+    if (!next || next.date >= date) return { tasks: today, activeProject, blockedProjects };
+    const tasks = eligibleTasks.filter(task => task.date === next.date && !taskDone(task.id));
+    return { tasks, activeProject, blockedProjects, redirected: true,
+      reason: blockedProjects.length ? serialProjectNotice(activeProject) : '继续未完成的内容。' };
+  }
   const calendar = calendarWeek(date);
   const optionalStudyWeekday = weekday && calendar && phaseForWeek(calendar).id !== 'career'
     && (!scheduled.length || date >= planRhythm().weekdayTransitionDate);
@@ -1953,12 +2044,18 @@ function todayLearningSelection(date = todayISO()) {
   if (weekday) {
     const track = defaultContinueTrack(date);
     const recommendation = learningRecommendation(track, date);
+    if (edoyunVideoOnly && track === 'ydy') {
+      // Keep weekdays free once Zero Voice is done. The weekend reminder stays in Continue.
+      if (calendar && phaseForWeek(calendar).id !== 'career') return { tasks: [], activeProject, blockedProjects };
+      return { tasks: [], activeProject, blockedProjects, redirected: true,
+        reason: '易道云视频学完后再整理求职材料。', pendingVideo: recommendation.pendingVideo };
+    }
     const next = recommendation.next;
     const tasks = next ? [recommendedSessionTask(next, date)] : [];
     const redirected = !next || scheduled.length !== 1 || scheduled[0]?.id !== next.id;
     const optional = !scheduled.length && !learningComplete;
     return { tasks, activeProject, blockedProjects, redirected, optional,
-      reason: (optional ? `今天没有固定任务，可机动续学约 ${formatDuration(planRhythm().afterCourseWeekdays.minutes)}。` : '') + (track === 'ls' ? '先完成零声课程，再进入工作日项目。'
+      reason: (optional ? `今天没有固定任务，可机动续学约 ${formatDuration(planRhythm().afterCourseWeekdays.minutes)}。` : '') + (track === 'ls' ? '先完成零声课程。'
         : track === 'ydy' ? blockedProjects.length ? serialProjectNotice(activeProject)
           : '先完成当前项目及前置任务；全部学习完成后再准备面试求职。'
           : DATA.careerWorkflow ? `${careerRhythmDescription()}。` : '课程与必修项目已完成，进入统一面试求职准备。'),
@@ -1980,7 +2077,7 @@ function todayLearningSelection(date = todayISO()) {
     const next = recommendation.next;
     return { tasks: next ? recommendation.eligibleTasks.filter(task => !taskDone(task.id) && task.date === next.date).map(task => recommendedSessionTask(task, date)) : [],
       activeProject, blockedProjects, redirected: true,
-      reason: '先完成全部课程与必修项目，再集中准备面试求职。', pendingVideo: recommendation.pendingVideo };
+      reason: '先完成全部学习任务，再准备面试求职。', pendingVideo: recommendation.pendingVideo };
   }
   const scheduledIds = new Set(scheduled.map(task => task.id));
   const blockedPrerequisites = scheduled.some(task => task.track === 'ydy'
@@ -2006,11 +2103,12 @@ function learningRecommendation(track, date = todayISO()) {
   const tasks = requiredTasks().filter(task => task.track === track);
   const eligibleTasks = track === 'ydy' ? serialProjectTasks(tasks)
     : track === 'review' ? tasks.filter(task => !unfinishedPrerequisites(task).length) : tasks;
-  const projectPractice = track === 'ydy' && isLearningWeekday(date);
+  const weekdayProject = !studioV1 && track === 'ydy' && isLearningWeekday(date);
+  const projectPractice = weekdayProject && !edoyunVideoOnly;
   const blockedByLearning = track === 'review' && !allLearningComplete();
   return { tasks, eligibleTasks, projectPractice,
     blockedByLearning,
-    next: blockedByLearning ? undefined : projectPractice ? nextProjectPractice(eligibleTasks)
+    next: blockedByLearning || (weekdayProject && edoyunVideoOnly) ? undefined : projectPractice ? nextProjectPractice(eligibleTasks)
       : track === 'review' ? nextCareerTask(eligibleTasks, date) : eligibleTasks.find(task => !taskDone(task.id)),
     pendingVideo: eligibleTasks.find(task => !taskDone(task.id) && task.activity === 'video') };
 }
@@ -2036,14 +2134,19 @@ function prerequisiteWarning(task, date = todayISO(), prerequisites = unfinished
   const expiringVideo = prerequisites.find(item => courseAccessState(item, date)?.expiresBeforeSaturday);
   if (expiringVideo) return `${prerequisites.length} 项前置任务待完成；${pendingCourseReminder(expiringVideo, date).description}`;
   const video = prerequisites.find(item => item.activity === 'video');
-  return task.track === 'ydy' && isLearningWeekday(date) && video
-    ? `${prerequisites.length} 项前置任务尚未打卡，建议周六先补前置课节；已有基础时也可继续实践。${courseAccessMessage(video, date)}`
+  return !studioV1 && task.track === 'ydy' && isLearningWeekday(date) && video
+    ? `${prerequisites.length} 项前置任务尚未打卡，建议周六先补前置课节。${courseAccessMessage(video, date)}`
     : `${prerequisites.length} 项前置任务待完成，建议先完成前置任务。`;
 }
 
 function defaultContinueTrack(date = todayISO()) {
   if (allLearningComplete()) return 'review';
   const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
+  if (studioV1 && date >= DATA.planRhythm.scheduleFrom) {
+    if (!activeProjectLearningGroup()) return 'ls';
+    if (weekday === 6 && requiredLearningTasks().some(task => task.track === 'ls' && !taskDone(task.id))) return 'ls';
+    return 'ydy';
+  }
   if (weekday === 0 || weekday === 6) return 'ydy';
   if (requiredLearningTasks().some(task => task.track === 'ls' && !taskDone(task.id))) return 'ls';
   return 'ydy';
@@ -2060,7 +2163,7 @@ function unfinishedPrerequisites(task, completedTasks = new Map()) {
       if (!prerequisite) continue;
       // Optional repair work never becomes an implicit compulsory gate through
       // another task's dependency list. Its records remain independently editable.
-      if (!isRequiredTask(prerequisite)) continue;
+      if (!isRequiredTask(prerequisite) || confirmedProjects.has(prerequisite.projectId)) continue;
       // A manually completed gate does not imply its earlier work is complete.
       if (!completedTasks.has(id)) completedTasks.set(id, taskDone(id));
       if (!completedTasks.get(id)) unfinished.push(prerequisite);
@@ -2086,25 +2189,25 @@ function renderContinue() {
   const date = todayISO();
   if (date !== continueChoiceDate) { continueChoiceDate = date; continueTrackChoice = null; }
   const selected = continueTrackChoice || defaultContinueTrack(date);
-  const sources = [['ls', '零声'], ['ydy', '易道云 / 项目'], ['review', DATA.careerWorkflow ? '求职准备' : '面试']].filter(([track]) => availableTracks.has(track));
+  const sources = [['ls', '零声'], ['ydy', edoyunLabel], ['review', DATA.careerWorkflow ? '求职准备' : '面试']].filter(([track]) => availableTracks.has(track));
   $('continueTrackTabs').innerHTML = sources.map(([track, label]) => `<button id="continue-track-${track}" type="button" data-continue-track="${track}" aria-pressed="${track === selected}">${label}</button>`).join('');
-  const { tasks, eligibleTasks, projectPractice, next, blockedByLearning } = learningRecommendation(selected, date);
+  const { tasks, eligibleTasks, projectPractice, next, pendingVideo, blockedByLearning } = learningRecommendation(selected, date);
   if (blockedByLearning) {
-    $('continueBox').innerHTML = `<div class="continue-complete"><span class="continue-complete-icon">${icon('book')}</span><div><h3>全部学习完成后再准备面试求职</h3><p>先完成零声课程与全部必修项目；已有记录仍可查看和修正。</p></div>${tasks[0] ? `<button class="text-btn" type="button" data-week="${tasks[0].week}" data-track="review">查看求职安排 <span aria-hidden="true">→</span></button>` : ''}${tasks.some(task => taskDone(task.id)) ? '<button class="text-btn" type="button" data-continue-records="review">查看已有记录 <span aria-hidden="true">→</span></button>' : ''}</div>`;
+    $('continueBox').innerHTML = `<div class="continue-complete"><span class="continue-complete-icon">${icon('book')}</span><div><h3>全部学习完成后再准备面试求职</h3><p>${studioV1 ? '先完成零声、易道云课程和 Course Studio V1.0。' : '先完成零声和易道云课程。'}</p></div>${tasks[0] ? `<button class="text-btn" type="button" data-week="${tasks[0].week}" data-track="review">查看求职安排 <span aria-hidden="true">→</span></button>` : ''}${tasks.some(task => taskDone(task.id)) ? '<button class="text-btn" type="button" data-continue-records="review">查看已有记录 <span aria-hidden="true">→</span></button>' : ''}</div>`;
     return;
   }
   if (!next) {
-    const lesson = projectPractice && eligibleTasks.find(task => !taskDone(task.id) && task.activity === 'video');
+    const lesson = selected === 'ydy' && pendingVideo;
     if (lesson) {
       const reminder = pendingCourseReminder(lesson, date);
       $('continueBox').innerHTML = `<div class="continue-complete"><span class="continue-complete-icon">${icon('calendar')}</span><div><h3>${escapeHTML(reminder.title)}</h3><p>${escapeHTML(reminder.description)}</p></div><button class="text-btn" type="button" data-week="${lesson.week}" data-track="ydy">查看未完成课节与记录 <span aria-hidden="true">→</span></button></div>`;
       return;
     }
-    $('continueBox').innerHTML = `<div class="continue-complete"><span class="continue-complete-icon">${icon('check')}</span><div><h3>这一方向已全部打卡</h3><p>可以切换上方方向，或回看已完成的任务。</p></div>${tasks[0] ? `<button class="text-btn" type="button" data-continue-records="${selected}">查看记录 <span aria-hidden="true">→</span></button>` : ''}</div>`;
+    $('continueBox').innerHTML = `<div class="continue-complete"><span class="continue-complete-icon">${icon('check')}</span><div><h3>${tasks.some(task => confirmedProjects.has(task.projectId) && !taskDone(task.id)) ? '这一方向已学完' : '这一方向已全部打卡'}</h3></div>${tasks[0] ? `<button class="text-btn" type="button" data-continue-records="${selected}">查看记录 <span aria-hidden="true">→</span></button>` : ''}</div>`;
     return;
   }
   if ($('todayBox').querySelector(`[data-task-id="${CSS.escape(next.id)}"]`)) {
-    $('continueBox').innerHTML = `<div class="continue-inline-status"><span>当前待学：上方${date < DATA.weeks[0].start ? '课程' : '今日任务'}</span><button class="text-btn" type="button" data-continue-today="${escapeHTML(next.id)}">前往任务 <span aria-hidden="true">↑</span></button></div>`;
+    $('continueBox').innerHTML = `<div class="continue-inline-status"><button class="text-btn" type="button" data-continue-today="${escapeHTML(next.id)}">回到当前任务 <span aria-hidden="true">↑</span></button></div>`;
     return;
   }
   const module = taskWorkSessions(next).length > 0 || isRelativeCareerTask(next);
@@ -2132,33 +2235,35 @@ function renderWeekPreview() {
   const before = date < DATA.weeks[0].start;
   const after = date > DATA.weeks.at(-1).end;
   $('weeklyHeading').textContent = before ? '第一周预览' : after && openEndedCareerPhase() ? '材料参考周' : after ? '最后一周回顾' : '本周一览';
-  $('weekDoneLabel').textContent = before ? '首周完成' : after && openEndedCareerPhase() ? '材料周完成' : after ? '末周完成' : '本周完成';
   $('weeklyPlanBtn').innerHTML = `${before ? '查看第一周计划' : after && openEndedCareerPhase() ? '查看材料参考周' : after ? '查看最后一周' : '查看本周计划'} <span aria-hidden="true">→</span>`;
   $('previewWeekLabel').textContent = `${phaseWeekLabel(week)} · ${week.range}`;
   $('overviewWeekCaption').innerHTML = weekTopicsMarkup(week);
-  $('weekDoneCount').textContent = taskCompletionLabel(scheduled, '');
+  $('weekDoneCount').textContent = scheduled.length ? taskCompletionLabel(scheduled) : '';
   $('overviewWeekPreview').innerHTML = Array.from({ length: 7 }, (_, index) => {
     const day = dateAt(week.start, index);
     const tasks = scheduled.filter(task => task.date === day);
+    const buffer = studioBuffers.get(day);
     const fixed = requiredTasks(tasks);
     const optional = tasks.filter(task => !isRequiredTask(task));
     const done = fixed.length > 0 && fixed.every(task => taskDone(task.id));
     const tracks = new Set(tasks.map(task => task.track));
-    const label = !tasks.length ? index === 6 ? '周日机动' : '无固定任务' : !fixed.length ? '按需补漏' : tasks.length > 1 && tracks.size > 1 ? '学习与项目'
+    const label = !tasks.length ? buffer ? '项目机动' : index === 6 ? '周日机动' : '空闲' : !fixed.length ? '按需补漏' : tasks.length > 1 && tracks.size > 1 ? '学习与项目'
       : tracks.has('ls') ? tasks.every(task => task.activity === 'review') ? '零声复盘' : '零声课程'
-      : tracks.has('ydy') ? '易道云 / 项目' : tracks.has('review') ? '面试准备' : '其他安排';
+      : tracks.has('ydy') ? edoyunLabel : tracks.has('review') ? '面试准备' : '其他安排';
     const minutes = totalTaskMinutes(fixed);
-    const shortLabel = !tasks.length ? index === 6 ? '机动' : '空闲' : !fixed.length ? '按需' : tracks.size > 1 ? '混合'
+    const shortLabel = !tasks.length ? buffer || index === 6 ? '机动' : '空闲' : !fixed.length ? '按需' : tracks.size > 1 ? '混合'
       : tracks.has('ls') ? tasks.every(task => task.activity === 'review') ? '复盘' : '零声'
-      : tracks.has('ydy') ? '项目' : tracks.has('review') ? '面试' : '其他';
-    return `<button class="preview-day${day === date ? ' is-today' : ''}${done ? ' is-done' : ''}${index >= 5 ? ' is-weekend' : ''}" type="button" data-preview-day="${day}" aria-label="查看${formatDate(day)}的安排，${label}，${fixed.length ? `${fixed.length}项，固定${formatDuration(minutes)}${done ? '，已完成' : ''}` : '无固定任务'}${optional.length ? `，另有${optional.length}项按需补漏` : ''}"><span class="preview-weekday">${['一', '二', '三', '四', '五', '六', '日'][index]}</span><strong class="preview-date">${Number(day.slice(8))}</strong><span class="preview-dot ${fixed[0]?.track || tasks[0]?.track || 'rest'}" aria-hidden="true"></span><span class="preview-title"><span class="preview-title-full">${label}</span><span class="preview-title-short" aria-hidden="true">${shortLabel}</span></span><span class="preview-meta">${done ? '已完成' : fixed.length ? formatDuration(minutes) : optional.length ? '按需执行' : '不固定排课'}</span></button>`;
+      : tracks.has('ydy') ? edoyunVideoOnly ? '视频' : '项目' : tracks.has('review') ? '面试' : '其他';
+    return `<button class="preview-day${day === date ? ' is-today' : ''}${done ? ' is-done' : ''}${index >= 5 ? ' is-weekend' : ''}" type="button" data-preview-day="${day}" aria-label="查看${formatDate(day)}的安排，${label}，${buffer ? `机动${formatDuration(buffer)}，` : ''}${fixed.length ? `${fixed.length}项，固定${formatDuration(minutes)}${done ? '，已完成' : ''}` : '无固定任务'}${optional.length ? `，另有${optional.length}项按需补漏` : ''}"><span class="preview-weekday">${['一', '二', '三', '四', '五', '六', '日'][index]}</span><strong class="preview-date">${Number(day.slice(8))}</strong><span class="preview-dot ${fixed[0]?.track || tasks[0]?.track || 'rest'}" aria-hidden="true"></span><span class="preview-title"><span class="preview-title-full">${label}</span><span class="preview-title-short" aria-hidden="true">${shortLabel}</span></span><span class="preview-meta">${done ? '已完成' : fixed.length ? formatDuration(minutes) : buffer ? formatDuration(buffer) : optional.length ? '按需执行' : ''}</span></button>`;
   }).join('');
 }
 
-function plannerDayMarkup(date, tasks, showRest = false, words = [], context = {}) {
-  if (!tasks.length && !showRest) return '';
+function plannerDayMarkup(date, tasks, words = [], context = {}) {
+  const buffer = context.showBuffer && studioBuffers.get(date);
+  if (!tasks.length && !buffer) return '';
+  const reserve = buffer ? `<div class="studio-buffer">${icon('calendar')}<strong>项目机动 · ${formatDuration(buffer)}</strong><span>排障或补课，无需打卡</span></div>` : '';
   const day = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][new Date(date + 'T00:00:00Z').getUTCDay()];
-  return `<div class="day-group" id="day-${date}"><div class="day-heading"><div><strong class="day-label">${day}</strong><span class="day-caption">${formatDate(date)}</span>${date === todayISO() ? '<span class="badge">今天</span>' : ''}</div><span class="day-count">${tasks.length ? taskCompletionLabel(tasks, '') : '弹性安排'}</span></div><div class="day-tasks">${tasks.length ? tasks.map(task => taskMarkup(task, false, words, { ...context, date })).join('') : `<p class="rest-day">${context.careerPlan ? '周日机动，可继续整理材料或休息。' : '周日机动，不排固定任务。可以继续易道云项目或休息，不安排零声。'}</p>`}</div></div>`;
+  return `<div class="day-group" id="day-${date}"><div class="day-heading"><div><strong class="day-label">${day}</strong><span class="day-caption">${formatDate(date)}</span>${date === todayISO() ? '<span class="badge">今天</span>' : ''}</div>${tasks.length > 1 ? `<span class="day-count">${taskCompletionLabel(tasks, '')}</span>` : ''}</div><div class="day-tasks">${tasks.map(task => taskMarkup(task, false, words, { ...context, date })).join('')}${reserve}</div></div>`;
 }
 
 function taskSearchText(task) {
@@ -2168,8 +2273,8 @@ function taskSearchText(task) {
     return lesson ? `${lesson.title} ${lesson.theme}` : '';
   }).join(' ');
   const learning = (task.learningSegments || []).map(segment => [segment.courseTitle, segment.chapterTitle, segment.title, segment.sectionId].filter(Boolean).join(' ')).join(' ');
-  const track = { ls: '零声课程 零声复盘', ydy: '易道云课程 易道云 项目 项目复现', review: '面试 面试准备 求职准备' }[task.track] || displayTrackName(task);
-  return [task.title, task.summary, lessons, learning, ...(task.steps || []), ...(task.deliverables || []), displayTrackName(task), track, activityLabel(task), task.day, task.date,
+  const track = { ls: isVideoReview(task) ? '零声课程 零声复盘' : '零声课程', ydy: task.activity === 'video' ? '易道云课程 易道云视频 项目' : '易道云 项目 项目复现', review: '面试 面试准备 求职准备' }[task.track] || displayTrackName(task);
+  return [displayTitle(task), taskDetailSummary(task), lessons, learning, ...(task.steps || []), ...(task.deliverables || []), displayTrackName(task), track, activityLabel(task), task.projectId === 'studio-course' && 'CourseStudio Course Studio', task.studyDay && `第${task.studyDay}${studioV1 ? '段' : '天'}`, task.day, task.date,
     ...taskWorkSessions(task).map(session => session.date), task.endDate,
     week && task.track !== 'ydy' && weekTopicsText(week, task.track), week && phaseWeekLabel(week), week && phaseWeekLabel(week).replaceAll(' ', ''), `第${task.week}周`]
     .filter(Boolean).join(' ').toLocaleLowerCase();
@@ -2197,14 +2302,36 @@ function taskOutlineMarkup(task, openIds) {
   const list = items => `<ol class="outline-content-list">${items.map(item => `<li>${escapeHTML(item)}</li>`).join('')}</ol>`;
   const recordedSteps = new Set(saved?.kind === 'practice' ? saved.completedSteps || [] : []);
   const stepList = `<ol class="outline-content-list">${steps.map((step, index) => `<li class="outline-step${recordedSteps.has(index) ? ' is-recorded' : ''}">${saved?.kind === 'practice' ? `<span class="outline-step-status">${recordedSteps.has(index) ? '已记录' : '未记录'}</span>` : ''}<span>${escapeHTML(step)}</span></li>`).join('')}</ol>`;
-  const contents = (segments.length ? `<section class="outline-content-section"><h4>${video ? '课节与观看区间' : '对应课节'}</h4><ol class="outline-content-list">${segments.map(segment => `<li><strong>${escapeHTML(segment.title)}</strong><small>${clockSecond(segment.startSecond)} – ${clockSecond(segment.endSecond)}</small></li>`).join('')}</ol></section>` : '')
-    + (steps.length ? `<section class="outline-content-section"><h4>${task.track === 'review' ? '面试准备步骤' : '实践步骤'}</h4>${stepList}</section>` : '')
+  const contents = (segments.length ? `<section class="outline-content-section"><h4>${video ? '课节与观看区间' : '对应课节'}</h4><ol class="outline-content-list">${segments.map(segment => `<li><strong>${escapeHTML(segment.title)}</strong><small>${videoInterval(segment, video)}</small></li>`).join('')}</ol></section>` : '')
+    + (steps.length ? `<section class="outline-content-section"><h4>${task.track === 'review' ? '面试准备步骤' : isVideoReview(task) ? '复盘步骤' : '实践步骤'}</h4>${stepList}</section>` : '')
     + (deliverables.length ? `<section class="outline-content-section"><h4>本次成果</h4>${list(deliverables)}</section>` : '')
     + (saved?.note?.trim() ? `<section class="outline-content-section"><h4>学习记录</h4><p>${recordTextMarkup(saved.note)}</p></section>` : '')
     + (taskEntry(task.id)?.evidence?.trim() ? `<section class="outline-content-section"><h4>成果记录</h4><p>${recordTextMarkup(taskEntry(task.id).evidence)}</p></section>` : '')
     + taskWorkSessionsMarkup(task) + taskModuleSpecificationMarkup(task) + legacyTaskRecordMarkup(task);
   const heading = video && segments.length ? `课节大纲 · ${segments.length} 节` : steps.length ? `${isExternalConfirmation(task) ? '沟通' : isCareerPreparation(task) ? '材料' : task.track === 'review' ? '面试' : '实践'}大纲 · ${steps.length} 步` : deliverables.length ? `成果大纲 · ${deliverables.length} 项` : `课节大纲 · ${segments.length} 节`;
   return `<article class="task-outline-item${done ? ' is-done' : ''}" data-task-id="${escapeHTML(task.id)}"><div class="task-outline-head"><button class="outline-check" type="button" data-task-action="${taskWorkSessions(task).length || isUnscheduledCareerTask(task) ? 'details' : 'toggle'}"${taskWorkSessions(task).length || isUnscheduledCareerTask(task) ? ' data-detail-section="deliverables"' : ` aria-pressed="${done}"`} aria-label="${taskWorkSessions(task).length || isUnscheduledCareerTask(task) ? '核对记录与成果' : done ? '取消完成' : '完成打卡'}：${escapeHTML(displayTitle(task))}">${done ? icon('check') : taskWorkSessions(task).length || isUnscheduledCareerTask(task) ? icon('arrow') : ''}</button><div class="task-outline-main"><button class="task-outline-title" type="button" data-task-action="details">${escapeHTML(displayTitle(task))}</button><div class="task-outline-meta"><span>${taskPlanDateLabel(task)}</span><span>${escapeHTML(activityLabel(task))}</span><span>${escapeHTML(taskDuration(task))}</span></div></div><span class="outline-task-status${done ? ' is-done' : status === 'partial' ? ' is-partial' : ''}">${done ? '已完成' : status === 'partial' ? '进行中' : '未开始'}</span></div>${progress || status === 'partial' ? `<p class="task-outline-progress">${escapeHTML(progress || '已保存学习记录')}</p>` : ''}${courseAccessMarkup(task)}${recordUpdateMarkup(task, 'task-outline-recorded')}${contents ? `<details class="task-outline-content" data-outline-task-id="${escapeHTML(task.id)}"${openIds.has(task.id) ? ' open' : ''}><summary id="outline-summary-${escapeHTML(task.id)}">${heading}${icon('chevron')}</summary>${contents}</details>` : ''}</article>`;
+}
+
+function weekWorkload(week, scheduled) {
+  const required = requiredTasks(scheduled);
+  if (studioV1 && week.start >= DATA.planRhythm.scheduleFrom && week.phaseId === 'courses') {
+    const projects = required.filter(task => task.track === 'ydy');
+    const lessons = required.filter(task => task.track === 'ls');
+    const buffer = (week.studioBuffers || []).reduce((sum, slot) => sum + slot.minutes, 0);
+    return [projects.length && `${projectLearningName(projects[0].projectId)} ${formatDuration(totalTaskMinutes(projects))}`,
+      buffer && `机动 ${formatDuration(buffer)}`,
+      lessons.length && `周六零声 ${formatDuration(totalTaskMinutes(lessons))}`].filter(Boolean).join(' · ');
+  }
+  const edoyun = required.filter(task => task.track === 'ydy' && task.activity === 'video');
+  const zeroVoice = required.filter(task => task.track === 'ls');
+  const parts = [];
+  if (zeroVoice.length) parts.push(`零声 ${formatDuration(totalTaskMinutes(zeroVoice))}`);
+  if (edoyun.length) parts.push(`易道云视频 ${formatDuration(totalTaskMinutes(edoyun))}`);
+  if (required.some(task => task.track === 'review' || task.track === 'ydy' && task.activity !== 'video')) {
+    parts.push(`固定 ${formatDuration(totalTaskMinutes(required))}`);
+  }
+  if (isTransitionWeek(week)) parts.push('零声完课');
+  return parts.join(' · ');
 }
 
 function renderPlanner() {
@@ -2229,23 +2356,19 @@ function renderPlanner() {
   const scopeTasks = scoped ? progressScopeTasks(scope) : [];
   const onDemand = !searching ? onDemandTasksMarkup(onDemandTasksForScope(scoped ? scope
     : { phase: selectedPhase, track: trackFilter, project: '' }).filter(task => taskMatchesStatus(task))) : '';
-  const extraSections = onDemand + (!listMode && phase.id === 'courses' && ['all', 'ydy'].includes(trackFilter) ? optionalExtensionsMarkup() : '')
-    + (careerPlan ? careerWorkflowMarkup() : '');
+  const extraSections = onDemand + (careerPlan ? careerWorkflowMarkup() : '');
   $('plannerView').classList.toggle('is-outline', scoped);
   $('plannerView').classList.toggle('is-list', listMode);
   $('plannerView').classList.toggle('is-career-plan', careerPlan);
   const plannerList = selectedView === 'planner' && listMode;
   document.body.classList.toggle('is-plan-list', plannerList);
-  $('pageSubtitle').hidden = plannerList;
-  document.querySelector('.page-eyebrow').hidden = plannerList;
-  document.querySelector('.header-note').hidden = plannerList;
   document.querySelector('.planner-topbar').hidden = listMode;
   $('planPhaseSwitch').hidden = listMode;
   document.querySelector('.week-navigation').hidden = listMode;
   $('weekTopic').hidden = listMode;
   $('progressListContext').hidden = !scoped;
   $('weekMeta').hidden = scoped;
-  $('planPhaseCaption').hidden = scoped || careerPlan;
+  $('planPhaseCaption').hidden = listMode || careerPlan;
   $('outlineNavigation').hidden = !scoped;
   $('allWeeksDetails').hidden = scoped;
   $('trackFilter').hidden = scoped || careerPlan;
@@ -2265,22 +2388,20 @@ function renderPlanner() {
   }
   if (selectedView === 'planner') {
     $('pageTitle').textContent = scoped ? taskFilter === 'done' ? '打卡记录' : '任务大纲' : searching ? '搜索结果' : '学习计划';
-    $('pageSubtitle').textContent = listMode ? '' : rhythmDescription(week, null);
   }
   if ($('planPhaseSwitch')) $('planPhaseSwitch').innerHTML = planPhases.map(item => `<button id="phase-${escapeHTML(item.id)}" class="plan-phase-btn${item.id === selectedPhase ? ' is-active' : ''}" type="button" data-phase="${escapeHTML(item.id)}" aria-pressed="${item.id === selectedPhase}"><strong>${escapeHTML(item.label)}</strong><span>${escapeHTML(item.countLabel || `${phaseWeeks(item).length} 周`)}</span></button>`).join('');
-  if ($('planPhaseCaption')) $('planPhaseCaption').textContent = scoped ? '' : phase.openEnded ? `${phaseScheduleCaption(phase)}；参考材料周为${formatDate(phase.start, true)}起，后续按实际进度推进。` : searching
-    ? '全部阶段 · 按来源和完成状态筛选'
-    : `${formatDate(phase.start, true)} – ${formatDate(phase.end, phase.start.slice(0, 4) !== phase.end.slice(0, 4))} · ${phaseScheduleCaption(phase)}`;
+  $('planPhaseCaption').textContent = listMode ? '' : `${formatDate(phase.start, true)} – ${formatDate(phase.end, true)}`;
   if ($('weekSelect').dataset.phase !== selectedPhase) {
-    $('weekSelect').innerHTML = weeks.map(item => `<option value="${item.week}">${phaseWeekLabel(item)} · ${item.range}</option>`).join('');
+    $('weekSelect').innerHTML = weeks.map(item => `<option value="${item.week}">${phaseWeekLabel(item)} · ${item.start.slice(0, 4)}/${item.range}</option>`).join('');
     $('weekSelect').dataset.phase = selectedPhase;
   }
   $('weekSelect').value = String(selectedWeek);
   $('weekTitle').textContent = scoped ? taskFilter === 'done' ? '打卡记录' : '任务大纲' : searching ? '搜索结果' : phaseWeekLabel(week);
-  $('weekTopic').innerHTML = listMode ? '' : careerPlan ? escapeHTML(week.range) : weekTopicsMarkup(week);
+  $('weekTopic').innerHTML = listMode || careerPlan ? '' : weekTopicsMarkup(week);
+  const weekScheduled = scheduledTasksForWeek(week);
   $('weekMeta').textContent = scoped ? '' : searching
     ? `${formatDate(DATA.weeks[0].start, true)} – ${formatDate(DATA.weeks.at(-1).end, true)}`
-    : `${formatDate(week.start, true)} – ${formatDate(week.end, week.start.slice(0, 4) !== week.end.slice(0, 4))} · 固定 ${formatDuration(Number.isFinite(week.scheduledMinutes) ? week.scheduledMinutes : totalTaskMinutes(requiredTasks(scheduledTasksForWeek(week))))}${week.totalMin > 0 ? ` · 零声视频 ${formatDuration(week.totalMin)}` : ''}${scheduledTasksForWeek(week).some(task => task.activity === 'video' && task.track === 'ydy') ? ` · 易道云视频 ${formatDuration(scheduledTasksForWeek(week).filter(task => task.activity === 'video' && task.track === 'ydy').reduce((sum, task) => sum + (task.budget?.videoMinutes || 0), 0))}` : ''}${scheduledTasksForWeek(week).some(task => !isRequiredTask(task)) ? ' · 另有按需补漏' : ''}${isTransitionWeek(week) ? ` · ${formatDate(planRhythm().zeroVoiceCompletionDate)}最后一节零声` : ''}`;
+    : weekWorkload(week, weekScheduled);
   $('weekPrevBtn').disabled = index === 0;
   $('weekNextBtn').disabled = index === weeks.length - 1;
   const actualWeek = calendarWeek();
@@ -2298,9 +2419,15 @@ function renderPlanner() {
   }
   $('trackFilter').value = trackFilter;
   if ($('taskSearch').value !== searchQuery) $('taskSearch').value = searchQuery;
-  const weekScheduled = scheduledTasksForWeek(week);
   const source = scoped ? scopeTasks : searching ? allTasks : weekScheduled;
+  // A module or week heading may mention several protocols. Match lesson names
+  // directly when possible, retaining topic search for queries such as a whole week title.
+  const lessonQuery = words.filter(word => !['零声', '零声课程'].includes(word)).join(' ');
+  const matchLesson = lessonQuery.length >= 2 && DATA.courseCatalog?.some(lesson =>
+    lesson.title.toLocaleLowerCase().includes(lessonQuery));
   const filtered = source.filter(task => taskMatchesStatus(task)
+    && (!matchLesson || task.track !== 'ls' || [task.title, activityLabel(task), displayTrackName(task)]
+      .some(text => text?.toLocaleLowerCase().includes(lessonQuery)))
     && (careerPlan || trackFilter === 'all' || task.track === trackFilter)
     && (!searching || words.every(word => taskSearchText(task).includes(word))));
   const filtersActive = taskFilter !== 'all' || (!scoped && ((!careerPlan && trackFilter !== 'all') || searching));
@@ -2308,10 +2435,6 @@ function renderPlanner() {
   const resultWeeks = listMode ? DATA.weeks.map(resultWeek => ({ week: resultWeek,
     tasks: filtered.filter(task => task.week === resultWeek.week && (!searching || !task.onDemand)) })).filter(group => group.tasks.length) : [];
   $('weekCount').hidden = scoped && taskFilter === 'all';
-  document.querySelector('.list-context .interaction-hint').hidden = scoped;
-  document.querySelector('.list-context .interaction-hint').textContent = careerPlan
-    ? allLearningComplete() ? '点圆圈记录本次，核对成果后完成模块' : '先完成课程与项目，点标题预览整理要求'
-    : '点标题看详情，点圆圈打卡';
   document.querySelector('.list-context').hidden = scoped && taskFilter === 'all';
   $('clearFiltersBtn').hidden = !filtersActive || !scoped && !careerPlan && !filtered.length;
   $('weekCount').textContent = scoped ? `${filtered.length} 项${taskFilter === 'done' ? '已打卡' : taskFilter === 'partial' ? '进行中' : taskFilter === 'pending' ? '待完成' : '任务'} · ${resultWeeks.length} 周` : searching ? `全计划找到 ${filtered.length} 项${resultWeeks.length ? ` · ${resultWeeks.length} 周` : ''}${searchOnDemand.length ? ` · ${searchOnDemand.length} 项无固定日期` : ''}`
@@ -2326,6 +2449,12 @@ function renderPlanner() {
   } else {
     delete $('weekTasks').dataset.outlineScope;
     delete $('weekTasks').dataset.outlineState;
+  }
+  if (!listMode && !weekScheduled.length) {
+    $('weekCount').textContent = '';
+    document.querySelector('.list-context').hidden = true;
+    $('weekTasks').innerHTML = '<div class="empty"><h3>本周没有固定任务</h3></div>';
+    return;
   }
   if (!filtered.length) {
     if (scoped) {
@@ -2359,8 +2488,9 @@ function renderPlanner() {
   } else {
     $('weekTasks').innerHTML = Array.from({ length: 7 }, (_, index) => {
       const date = dateAt(week.start, index);
-      return plannerDayMarkup(date, filtered.filter(task => task.date === date), !filtersActive && index === 6, [],
-        { careerPlan, preview: careerPlan && !allLearningComplete() });
+      return plannerDayMarkup(date, filtered.filter(task => task.date === date), [],
+        { careerPlan, preview: careerPlan && !allLearningComplete(),
+          showBuffer: taskFilter === 'all' && (trackFilter === 'all' || trackFilter === 'ydy') });
     }).join('') + extraSections;
   }
 }
@@ -2407,6 +2537,7 @@ function milestoneProgress(milestone) {
   const tasks = milestoneTasks(milestone);
   const completed = tasks.filter(task => taskDone(task.id)).length;
   const started = completed > 0 || tasks.some(task => taskOutlineState(task) === 'partial');
+  if (milestone.confirmedAt) return { tasks, completed, started: true, checked: true };
   const next = tasks.find(task => !taskDone(task.id));
   return { tasks, completed, started, next, checked: tasks.length > 0 && completed === tasks.length };
 }
@@ -2416,11 +2547,6 @@ function milestoneReview(milestone) { return state.entries[milestoneReviewKey(mi
 function historicalMilestoneReviews(milestone) {
   return [...new Set(milestone.historicalReviewKeys || [])].filter(key => key !== milestoneReviewKey(milestone))
     .flatMap(key => state.entries[key] ? [{ key, record: state.entries[key] }] : []);
-}
-
-function historicalMilestoneReviewsMarkup(milestone, { readOnly = false } = {}) {
-  const reviews = historicalMilestoneReviews(milestone);
-  return reviews.length ? `<details class="goal-deliverables"><summary>历史验收记录 · ${reviews.length} 份</summary><p>${readOnly ? '以下记录仅作历史参考，不纳入本轮必修任务或作品验收。' : '验收范围已更新；以下记录仅作历史参考，不代表当前模块已验收。'}</p>${reviews.map(({ key, record }) => `<article data-historical-review-key="${escapeHTML(key)}"><p>${record.done ? '原范围已验收' : '原范围未验收'} · <time datetime="${escapeHTML(record.updatedAt)}">${formatSyncTime(record.updatedAt)}</time></p>${record.evidence ? `<p>${recordTextMarkup(record.evidence)}</p>` : ''}</article>`).join('')}</details>` : '';
 }
 
 function projectRecordsMarkup(milestone, open = false) {
@@ -2433,18 +2559,18 @@ function projectRecordsMarkup(milestone, open = false) {
 
 function milestoneCard(milestone, index, isNext = false, recordsOpen = false, requirementsOpen = false) {
   const { tasks, completed, started, next, checked } = milestoneProgress(milestone);
-  const task = next || tasks.at(-1);
+  const task = milestone.confirmedAt ? null : next || tasks.at(-1);
   const project = milestone.kind === 'project';
   const optional = milestoneOptionalTasks(milestone);
   const overdue = !!milestone.date && milestone.date < todayISO() && !checked;
   const status = checked ? 'checked' : project && overdue ? 'late' : started ? 'active' : 'pending';
   return `<article class="goal-card ${project ? 'is-project' : 'is-parallel'}${isNext ? ' is-next' : ''}${checked ? ' is-complete' : ''}" data-milestone-id="${escapeHTML(milestone.id)}" aria-labelledby="goal-title-${escapeHTML(milestone.id)}">
-    <div class="goal-heading"><span class="goal-number" aria-hidden="true">${project ? String(index + 1).padStart(2, '0') : icon(milestone.id === 'courses' ? 'book' : 'calendar')}</span><div class="goal-heading-copy"><p class="goal-scope">${escapeHTML(milestone.scope)}</p><h3 id="goal-title-${escapeHTML(milestone.id)}">${escapeHTML(milestone.name)}</h3></div><span class="goal-status" data-state="${status}">${checked ? project ? '已完成' : '任务已打卡' : overdue && project ? '待补' : started ? '进行中' : '未开始'}</span></div>
-    <div class="goal-date"><span>${milestone.date ? '暂定目标' : '推进方式'}</span>${milestone.date ? `<time datetime="${milestone.date}">${formatDate(milestone.date, true)}</time>` : `<span>${escapeHTML(milestone.dateLabel || '按实际进度推进')}</span>`}${overdue ? `<span class="goal-overdue">尚余 ${tasks.length - completed} 项未打卡</span>` : ''}</div>
-    <div class="goal-progress"><div class="goal-progress-label"><span>${optional.length ? '必修任务已打卡' : project ? '项目任务已打卡' : '已打卡'}</span><strong>${completed} / ${tasks.length}</strong></div><div class="goal-meter" role="progressbar" aria-label="${escapeHTML(milestone.name)}必修任务打卡进度" aria-valuemin="0" aria-valuemax="${tasks.length}" aria-valuenow="${completed}" aria-valuetext="已打卡 ${completed} / ${tasks.length} 项必修任务"><span style="width:${percent(completed, tasks.length)}%"></span></div></div>
-    <details class="goal-deliverables" data-project-requirements="${escapeHTML(milestone.id)}"${requirementsOpen ? ' open' : ''}><summary id="project-requirements-summary-${escapeHTML(milestone.id)}">${project ? '完成要求' : escapeHTML(milestone.deliverableLabel || '完成成果')}${icon('chevron')}</summary><ul>${(milestone.deliverables || []).map(item => `<li>${escapeHTML(item)}</li>`).join('')}</ul></details>
+    <div class="goal-heading"><span class="goal-number" aria-hidden="true">${project ? String(index + 1).padStart(2, '0') : icon(milestone.id === 'courses' ? 'book' : 'calendar')}</span><div class="goal-heading-copy"><h3 id="goal-title-${escapeHTML(milestone.id)}">${escapeHTML(milestone.name)}</h3></div><span class="goal-status" data-state="${status}">${checked ? '已完成' : overdue && project ? '待补' : started ? '进行中' : '未开始'}</span></div>
+    <div class="goal-date">${milestone.confirmedAt ? `<span>已确认学完</span><time>${formatDate(milestone.confirmedAt, true)}</time>` : milestone.date ? `<span>计划完成</span><time datetime="${milestone.date}">${formatDate(milestone.date, true)}</time>` : '<span>按进度推进</span>'}</div>
+    <div class="goal-progress"><div class="goal-progress-label"><span>${optional.length ? '必修任务已打卡' : project ? edoyunVideoOnly || milestone.confirmedAt ? '视频已打卡' : '项目任务已打卡' : '已打卡'}</span><strong>${completed} / ${tasks.length}</strong></div><div class="goal-meter" role="progressbar" aria-label="${escapeHTML(milestone.name)}必修任务打卡进度" aria-valuemin="0" aria-valuemax="${tasks.length}" aria-valuenow="${completed}" aria-valuetext="已打卡 ${completed} / ${tasks.length} 项必修任务"><span style="width:${percent(completed, tasks.length)}%"></span></div></div>
+    <details class="goal-deliverables" data-project-requirements="${escapeHTML(milestone.id)}"${requirementsOpen ? ' open' : ''}><summary id="project-requirements-summary-${escapeHTML(milestone.id)}">${project && !edoyunVideoOnly ? '完成要求' : escapeHTML(milestone.deliverableLabel || '完成成果')}${icon('chevron')}</summary><ul>${(milestone.deliverables || []).map(item => `<li>${escapeHTML(item)}</li>`).join('')}</ul></details>
     ${milestoneOptionalTaskMarkup(optional)}
-    ${task ? `<div class="goal-next" data-task-id="${escapeHTML(task.id)}"><span>${next ? '下一项' : project ? '最终自测记录' : '末项任务'} · ${phaseWeekLabel(DATA.weeks.find(week => week.week === task.week))} · ${taskPlanDateLabel(task)}</span><button id="milestone-next-${escapeHTML(milestone.id)}" class="goal-next-task" type="button" data-task-action="details">${escapeHTML(displayTitle(task))}${icon('arrow')}</button></div>` : ''}
+    ${task ? `<div class="goal-next" data-task-id="${escapeHTML(task.id)}"><span>${next ? '下一项' : project ? task.activity === 'video' ? '最后一次视频记录' : studioV1 ? '最后一项' : '最终自测记录' : '末项任务'} · ${phaseWeekLabel(DATA.weeks.find(week => week.week === task.week))} · ${taskPlanDateLabel(task)}</span><button id="milestone-next-${escapeHTML(milestone.id)}" class="goal-next-task" type="button" data-task-action="details">${escapeHTML(displayTitle(task))}${icon('arrow')}</button></div>` : ''}
     <div class="goal-footer"><button id="milestone-plan-${escapeHTML(milestone.id)}" type="button" class="text-btn" data-milestone-plan="${escapeHTML(milestone.id)}">查看周计划 <span aria-hidden="true">→</span></button></div>
     ${project ? projectRecordsMarkup(milestone, recordsOpen) : ''}
   </article>`;
@@ -2458,7 +2584,7 @@ function renderMilestones() {
   // Requirements in both columns and the preparation checklist share the
   // existing location state so rerenders and navigation preserve the context.
   const openRequirements = new Set(Array.from($('milestonesView').querySelectorAll('[data-project-requirements][open]'), item => item.dataset.projectRequirements));
-  $('milestoneSummary').innerHTML = `<div class="roadmap-completed">${icon('check')}<div><small>项目完成</small><strong>${completedCount} / ${projects.length} 个已完成</strong><span>历史完成：${(DATA.completedProjects || []).map(project => escapeHTML(project.name)).join('、') || '暂无记录'}</span></div></div><div class="roadmap-next"><small>${nextProject ? '下一项目目标' : '项目进度'}</small><strong>${nextProject ? escapeHTML(nextProject.name) : '项目已全部完成'}</strong>${nextProject ? `<time datetime="${nextProject.date}">暂定 ${formatDate(nextProject.date, true)}</time>` : '<span>继续整理项目与技能材料</span>'}</div>`;
+  $('milestoneSummary').innerHTML = `<div class="roadmap-completed">${icon('check')}<div><small>${studioV1 ? '易道云项目' : '易道云视频'}</small><strong>${completedCount} / ${projects.length} 个已完成</strong>${DATA.completedProjects?.length ? `<span>已学完 · ${DATA.completedProjects.map(project => escapeHTML(project.name)).join('、')}</span>` : ''}</div></div><div class="roadmap-next"><small>${nextProject ? '下一项目目标' : '项目进度'}</small><strong>${nextProject ? escapeHTML(nextProject.name) : '项目已全部完成'}</strong></div>`;
   $('milestones').innerHTML = projects.map((milestone, index) => milestoneCard(milestone, index, milestone === nextProject, openRecords.has(milestone.id), openRequirements.has(milestone.id))).join('');
   $('parallelMilestones').innerHTML = (DATA.milestones || []).filter(milestone => milestone.kind === 'parallel')
     .map((milestone, index) => milestoneCard(milestone, index, false, false, openRequirements.has(milestone.id))).join('');
@@ -2471,7 +2597,7 @@ function renderMilestones() {
   const timingLabel = application.timingLabel || (application.start && application.end
     ? `原计划${formatDate(application.start, true)}开始投递，${formatDate(application.end, true)}前进行首轮投递与复盘。`
     : '按实际准备情况开始投递');
-  $('applicationMilestone').innerHTML = `<div class="application-heading"><h2>投递安排</h2><span class="application-status">${status}</span></div><p class="application-timing">${escapeHTML(timingLabel)}</p><details class="application-preparation goal-deliverables" id="application-preparation" data-project-requirements="application-preparation"${openRequirements.has('application-preparation') ? ' open' : ''}><summary id="project-requirements-summary-application-preparation"><span>投递准备</span><span class="application-preparation-count">${readiness.completed} / ${readiness.tasks.length}</span>${icon('chevron')}</summary><ul>${readiness.tasks.map(task => `<li data-task-id="${escapeHTML(task.id)}"><button class="text-btn" type="button" data-task-action="details">${escapeHTML(displayTitle(task))}${icon('arrow')}</button><span class="badge${taskDone(task.id) ? ' done' : ''}">${taskDone(task.id) ? '已打卡' : '待完成'}</span></li>`).join('')}</ul></details>`;
+  $('applicationMilestone').innerHTML = `<div class="application-heading"><h2>投递安排</h2><span class="application-status">${status}</span></div><details class="application-preparation goal-deliverables" id="application-preparation" data-project-requirements="application-preparation"${openRequirements.has('application-preparation') ? ' open' : ''}><summary id="project-requirements-summary-application-preparation"><span>投递准备</span><span class="application-preparation-count">${readiness.completed} / ${readiness.tasks.length}</span>${icon('chevron')}</summary><p class="application-timing">${escapeHTML(timingLabel)}</p><ul>${readiness.tasks.map(task => `<li data-task-id="${escapeHTML(task.id)}"><button class="text-btn" type="button" data-task-action="details">${escapeHTML(displayTitle(task))}${icon('arrow')}</button><span class="badge${taskDone(task.id) ? ' done' : ''}">${taskDone(task.id) ? '已打卡' : '待完成'}</span></li>`).join('')}</ul></details>`;
 }
 
 function openMilestonePlan(id) {
@@ -2784,7 +2910,7 @@ function taskPrerequisiteMarkup(task) {
   const learning = career ? requiredLearningTasks() : [];
   if (!required.length && !career) return '';
   const explanation = career
-    ? `全部学习 ${learning.filter(item => taskDone(item.id)).length} / ${learning.length} 项已打卡；课程、项目实践与最终自测完成后，再统一准备面试求职。`
+    ? `全部学习 ${learning.filter(item => taskDone(item.id)).length} / ${learning.length} 项已打卡。全部完成后，先整理求职材料，再与老师沟通。`
     : '可查看前置任务；本项目内可提前推进，开始下一项目应先完成前一项目。';
   return `<section class="detail-prerequisites"><h4>前置任务</h4><p>${explanation}</p>${visible.length ? `<ul>${visible.map(item => `<li><button type="button" data-prerequisite-task-id="${escapeHTML(item.id)}">${escapeHTML(displayTitle(item))}${icon('arrow')}</button><span class="badge${taskDone(item.id) ? ' done' : ''}">${taskDone(item.id) ? '已打卡' : '待完成'}</span></li>`).join('')}</ul>` : ''}</section>`;
 }
@@ -2793,7 +2919,7 @@ function renderTaskDetails() {
   const task = taskById.get(detailTaskId);
   if (!task) return;
   $('taskDialogTitle').textContent = isExternalConfirmation(task) ? '老师沟通与简历确认' : task.track === 'ls' ? task.activity === 'review' ? '零声复盘' : task.activity === 'practice' ? '零声练习任务' : '本次零声课程'
-    : task.track === 'ydy' ? taskLearningSegments(task).length ? '易道云课程与实践' : '易道云项目实践' : task.track === 'review' ? isCareerPreparation(task) ? '沟通材料整理' : '面试准备' : '学习任务';
+    : task.track === 'ydy' ? taskLearningSegments(task).length ? '易道云视频' : task.studioUnits ? task.trackName : '易道云项目实践' : task.track === 'review' ? isCareerPreparation(task) ? '沟通材料整理' : '面试准备' : '学习任务';
   const related = task.prerequisiteLessonIds?.map(id => {
     const lesson = lessonById.get(id);
     const parts = allTasks.filter(task => task.segments?.some(segment => segment.lessonId === id));
@@ -2802,10 +2928,11 @@ function renderTaskDetails() {
   }).join('');
   const prerequisiteMarkup = taskPrerequisiteMarkup(task);
   const segments = taskLearningSegments(task);
-  const detailActivity = activityLabel(task);
+  const detailActivity = task.studioUnits || task.activity === 'video' && !task.studyStage ? '' : activityLabel(task);
   const segmentTitle = task.activity === 'practice' && Number(task.budget?.videoMinutes) === 0 ? '复现对应课节' : '本次课节与观看区间';
   const summary = taskDetailSummary(task);
-  $('taskDialogBody').innerHTML = `<div class="detail-meta"><span class="track ${task.track}">${escapeHTML(displayTrackName(task))}</span><span>${taskPlanDateLabel(task)}${task.onDemand || taskWorkSessions(task).length || !task.day ? '' : ` · ${task.day}`}</span><span>${escapeHTML(taskDuration(task))}</span>${detailActivity && detailActivity !== displayTrackName(task) ? `<span>${escapeHTML(detailActivity)}</span>` : ''}</div><h3 class="detail-title">${escapeHTML(task.title)}</h3>${summary ? `<p class="detail-summary">${escapeHTML(summary)}</p>` : ''}${!isRequiredTask(task) ? `<p class="detail-hint">${optionalTaskHint()}</p>` : ''}${courseAccessMarkup(task)}${taskWorkSessionsMarkup(task)}${taskModuleSpecificationMarkup(task)}${taskBudgetMarkup(task)}${taskProgressMarkup(task)}${segments.length ? `<section class="detail-section detail-learning"><h4>${segmentTitle}</h4>${segmentMarkup(task)}</section>` : ''}${taskStepsMarkup(task)}${prerequisiteMarkup}${related ? '<div class="detail-related"><h4>相关课程</h4><ul>' + related + '</ul></div>' : ''}${legacyTaskRecordMarkup(task)}${taskDone(task.id) ? '<p class="detail-hint">记录更新 · ' + formatSyncTime(taskEntry(task.id)?.updatedAt) + '</p>' : ''}`;
+  const heading = segments.length > 1 && task.track === 'ls' ? '' : displayTitle(task);
+  $('taskDialogBody').innerHTML = `<div class="detail-meta">${task.studyDay ? `<span class="track ls">${escapeHTML(displayTrackName(task))}</span>` : ''}<span>${taskPlanDateLabel(task)}${task.onDemand || taskWorkSessions(task).length || !task.day ? '' : ` · ${task.day}`}</span><span>${escapeHTML(taskDuration(task))}</span>${detailActivity && detailActivity !== displayTrackName(task) ? `<span>${escapeHTML(detailActivity)}</span>` : ''}</div>${heading ? `<h3 class="detail-title">${escapeHTML(heading)}</h3>` : ''}${summary ? `<p class="detail-summary">${escapeHTML(summary)}</p>` : ''}${!isRequiredTask(task) ? `<p class="detail-hint">${optionalTaskHint()}</p>` : ''}${courseAccessMarkup(task)}${taskWorkSessionsMarkup(task)}${taskModuleSpecificationMarkup(task)}${taskBudgetMarkup(task)}${taskProgressMarkup(task)}${segments.length ? `<section class="detail-section detail-learning"><h4>${segmentTitle}</h4>${segmentMarkup(task)}</section>` : ''}${taskStepsMarkup(task)}${prerequisiteMarkup}${related ? '<div class="detail-related"><h4>相关课程</h4><ul>' + related + '</ul></div>' : ''}${legacyTaskRecordMarkup(task)}${taskDone(task.id) ? '<p class="detail-hint">记录更新 · ' + formatSyncTime(taskEntry(task.id)?.updatedAt) + '</p>' : ''}`;
   updateTaskDetailStatus(task);
   detailProgressBase = JSON.stringify(taskProgress(task.id) || null);
   detailProgressInitialForm = JSON.stringify(taskProgressFormSnapshot());

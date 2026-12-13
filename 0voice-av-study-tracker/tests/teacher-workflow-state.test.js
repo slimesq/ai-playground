@@ -83,7 +83,7 @@ function showCareer(h, date = workflow.preparationStartDate) {
 test('materials and teacher confirmation are strict prerequisites even with earlier interview check-ins', () => {
   const h = harness();
   const date = '2030-01-07';
-  const firstCourse = tasks.find(task => task.track === 'ls');
+  const firstCourse = tasks.find(task => task.projectId === 'yunzhujiao');
   assert.equal(h.run(`todayLearningSelection(DATA.careerWorkflow.preparationStartDate).tasks[0].id`), firstCourse.id);
   assert.equal(h.run(`learningRecommendation('review', '${date}').next`), undefined);
   finishLearning(h);
@@ -196,7 +196,7 @@ test('complete project modules share progress across dated sessions and preserve
   assert.equal(result.first.focus, remote.workSessions[0].focus);
   assert.equal(result.second.focus, remote.workSessions[1].focus);
   assert.notEqual(result.first.focus, result.second.focus);
-  assert.match(result.first.text, /本次参考重点/);
+  assert.equal(result.first.text, remote.workSessions[0].focus);
   assert.ok(result.second.text.includes(remote.workSessions[1].focus));
   assert.equal(result.first.minutes, 40); assert.equal(result.second.minutes, 40);
   assert.equal(result.early.minutes, 40); assert.equal(result.early.focus, '');
@@ -239,18 +239,19 @@ test('weekdays prefer complete projects while Saturdays prefer independent skill
     'Completing Saturday skills can bring unfinished project preparation forward');
   assert.equal(h.run(`practiceSessionMinutes(taskById.get(${JSON.stringify(remote.id)}), ${JSON.stringify(cpp.date)})`), 40);
   h.run(`for (const id of DATA.careerWorkflow.projectPreparationTaskIds) changeTask(id, true); changeTask(${JSON.stringify(av.id)}, false);`);
-  assert.equal(h.run(`learningRecommendation('review', '2027-06-11').next.id`), av.id,
+  assert.equal(h.run(`learningRecommendation('review', dateAt(DATA.careerWorkflow.preparationCompletionDate, 1)).next.id`), av.id,
     'Completing project preparation may bring the remaining skill module into a weekday');
-  assert.equal(h.run(`practiceSessionMinutes(taskById.get(${JSON.stringify(av.id)}), '2027-06-11')`), 40);
+  assert.equal(h.run(`practiceSessionMinutes(taskById.get(${JSON.stringify(av.id)}), dateAt(DATA.careerWorkflow.preparationCompletionDate, 1))`), 40);
   assert.equal(h.run('applicationReadiness().ready'), false, 'The teacher still requires the remaining skill module');
   h.run(`changeTask(${JSON.stringify(av.id)}, true)`);
-  assert.equal(h.run(`learningRecommendation('review', '2027-06-11').next.id`), eventId);
+  assert.equal(h.run(`learningRecommendation('review', dateAt(DATA.careerWorkflow.preparationCompletionDate, 1)).next.id`), eventId);
 });
 
 test('early and delayed Saturdays share the skill recommendation without assigning Sunday work', () => {
   const h = harness(); finishLearning(h);
   const av = tasks.find(task => task.id === workflow.skillPreparationTaskIds[0]);
-  for (const date of ['2026-10-10', '2027-06-12', '2030-01-05']) {
+  const afterMaterials = h.run('dateAt(DATA.careerWorkflow.preparationCompletionDate, 2)');
+  for (const date of ['2026-10-10', afterMaterials, '2030-01-05']) {
     const value = h.json(`(() => { const selection = todayLearningSelection(${JSON.stringify(date)}); return {
       ids: selection.tasks.map(task => task.id), optional: selection.optional, focus: selection.tasks[0]?.sessionFocus,
       next: learningRecommendation('review', ${JSON.stringify(date)}).next?.id,
@@ -260,7 +261,7 @@ test('early and delayed Saturdays share the skill recommendation without assigni
     assert.equal(value.optional, true);
     assert.equal(value.focus, '', 'A date with no planned session cannot invent a daily focus');
   }
-  assert.deepEqual(h.json(`todayLearningSelection('2027-06-13').tasks.map(task => task.id)`), []);
+  assert.deepEqual(h.json(`todayLearningSelection(dateAt(DATA.careerWorkflow.preparationCompletionDate, 3)).tasks.map(task => task.id)`), []);
   assert.deepEqual(h.json(`todayLearningSelection('2030-01-06').tasks.map(task => task.id)`), []);
 });
 
@@ -277,7 +278,7 @@ test('overview Saturday rhythm follows pending preparation while the planner ret
     'Delayed skill preparation is still actionable after the reference calendar');
   assert.match(h.run('rhythmDescription(skillWeek, null)'), /工作日优先完整梳理项目.*周六技能材料整理 2 小时/);
   h.run(`changeTask(DATA.careerWorkflow.skillPreparationTaskIds[0], true);`);
-  assert.match(h.run(`rhythmDescription(skillWeek, '2027-06-05')`), /周六优先整理技能材料，下一模块暂估 1 小时/,
+  assert.match(h.run(`rhythmDescription(skillWeek, dateAt(skillWeek.start, 12))`), /周六优先整理技能材料，下一模块暂估 1 小时/,
     'The next one-hour module estimate is distinguished from the Saturday total');
   h.run(`for (const id of DATA.careerWorkflow.skillPreparationTaskIds) changeTask(id, true);`);
   assert.match(h.run(`rhythmDescription(skillWeek, ${JSON.stringify(saturday)})`), /周六可继续完整项目梳理/);
@@ -381,7 +382,8 @@ test('career reference weeks use the same day cards for seventeen sessions while
   for (const id of ['weekTopic', 'weekMeta', 'allWeeksDetails', 'weekCount']) assert.equal(h.nodes.get(id).hidden, false);
   for (const selector of ['.planner-topbar', '.week-navigation', '.list-context']) assert.equal(h.selectors.get(selector).hidden, false);
   assert.equal(h.selectors.get('label[for="trackFilter"]').hidden, true);
-  assert.equal(h.nodes.get('weekTopic').innerHTML, data.weeks.at(-1).range);
+  assert.equal(h.nodes.get('weekTopic').innerHTML, '');
+  assert.ok(h.nodes.get('weekSelect').innerHTML.includes(data.weeks.at(-1).range));
   assert.equal(h.nodes.get('taskSearch').hidden, false);
   assert.equal(h.nodes.get('taskFilter').hidden, false);
 });

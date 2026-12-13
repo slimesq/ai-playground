@@ -10,6 +10,7 @@ const path = require('node:path');
 const { before, after, test } = require('node:test');
 const { setTimeout: delay } = require('node:timers/promises');
 const { chromium } = require('playwright');
+const { usePracticeFixture, useVideoOnlyFixture } = require('./practice-page');
 
 const project = path.resolve(__dirname, '..');
 let browser, server, directory, baseURL;
@@ -54,7 +55,7 @@ after(async () => {
   if (directory) await fs.rm(directory, { recursive: true, force: true });
 }, { timeout: 15_000 });
 
-async function pageAt(t, width = 1280, { clockInstall = false } = {}) {
+async function pageAt(t, width = 1280, { clockInstall = false, practiceFixture = false, videoOnly = false } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 900 }, timezoneId: 'Asia/Shanghai' });
   const page = await context.newPage();
   const errors = [];
@@ -67,9 +68,18 @@ async function pageAt(t, width = 1280, { clockInstall = false } = {}) {
     const body = route.request().postDataJSON();
     return route.fulfill({ json: { state: { entries: body.state.entries }, serverTime: new Date().toISOString() } });
   });
+  if (practiceFixture) await usePracticeFixture(page);
+  if (videoOnly) await useVideoOnlyFixture(page);
   await page.goto(baseURL);
   await page.waitForFunction(() => syncState.reachable !== null && !syncState.busy && !activeSyncPromise);
   return page;
+}
+
+async function videoStop(page, id) {
+  return page.evaluate(id => {
+    const { startSecond, endSecond } = taskLearningSegments(taskById.get(id))[0];
+    return { kind: 'video', segmentIndex: 0, positionSecond: Math.min(startSecond + 30, endSecond) };
+  }, id);
 }
 
 async function seedEntries(page, entries) {
@@ -179,13 +189,12 @@ test('leaving a progress outline returns to the previously selected plan week', 
 test('all four completion filters retain outline rows and the project scope', { timeout: 30_000 }, async t => {
   const page = await pageAt(t);
   const ids = await page.evaluate(() => {
-    const tasks = DATA.milestones.find(goal => goal.id === 'yibo').taskIds;
-    return { done: tasks[0], partial: tasks.find(id => taskById.get(id).activity === 'practice'),
-      pending: tasks.find(id => id !== tasks[0] && taskById.get(id).activity === 'video') };
+    const [done, partial, pending] = DATA.milestones.find(goal => goal.id === 'yibo').taskIds;
+    return { done, partial, pending };
   });
   await seedEntries(page, {
     [ids.done]: { done: true },
-    [ids.partial]: { done: false, progress: { kind: 'practice', workedMinutes: 20, completedSteps: [0] } }
+    [ids.partial]: { done: false, progress: await videoStop(page, ids.partial) }
   });
   await page.locator('#projectProgressDetails > summary').click();
   await page.locator('#progress-project-total-yibo').click();
@@ -220,15 +229,13 @@ test('all four completion filters retain outline rows and the project scope', { 
 test('a scoped week keeps its full completion denominator when status filters hide rows', { timeout: 30_000 }, async t => {
   const page = await pageAt(t);
   const sample = await page.evaluate(() => {
-    const ids = DATA.milestones.find(goal => goal.id === 'yibo').taskIds;
-    const week = taskById.get(ids[0]).week;
-    const sameWeek = ids.filter(id => taskById.get(id).week === week);
-    return { done: sameWeek[0], pending: sameWeek[1], total: sameWeek.length };
+    // Week one has multiple Zero Voice sessions in the same outline group.
+    const ids = allTasks.filter(task => task.track === 'ls' && task.week === 1).map(task => task.id);
+    return { done: ids[0], pending: ids[1], total: ids.length };
   });
-  assert.ok(sample.total >= 2, 'The fixture needs a week with both completed and incomplete project work');
+  assert.ok(sample.total >= 2);
   await seedEntries(page, { [sample.done]: { done: true } });
-  await page.locator('#projectProgressDetails > summary').click();
-  await page.locator('#progress-project-total-yibo').click();
+  await page.locator('#progress-total-ls').click();
   for (const [filter, visible] of [['all', sample.done], ['done', sample.done], ['pending', sample.pending]]) {
     await page.locator('#taskFilter').selectOption(filter);
     const group = weekGroupFor(page, visible);
@@ -296,17 +303,18 @@ test('outline week selector and next-work controls open only the relevant week',
   const page = await pageAt(t);
   const target = await page.evaluate(() => {
     const tasks = allTasks.filter(task => task.track === 'ydy' && phaseForWeek(task.week).id === 'courses');
-    return { all: tasks.map(task => task.id), partial: tasks.find(task => task.week === 10 && task.activity === 'practice').id,
-      pending: tasks.find(task => task.week === 11 && task.activity === 'video').id,
-      weekEight: tasks.find(task => task.week === 7).id };
+    return { all: tasks.map(task => task.id), partial: tasks.find(task => task.week === 10).id,
+      pending: tasks.find(task => task.week === 11).id, earlier: tasks.find(task => task.week === 6).id };
   });
+  const progress = await videoStop(page, target.partial);
   await seedEntries(page, Object.fromEntries(target.all.map(id => [id,
-    id === target.partial ? { done: false, progress: { kind: 'practice', workedMinutes: 15, completedSteps: [0] } }
+    id === target.partial ? { done: false, progress }
       : { done: id !== target.pending }])));
   await page.locator('#progress-total-ydy').click();
   assert.equal(await page.locator('#weekTasks details.outline-week-group[open]').count(), 1, 'Long outlines start with one relevant week expanded');
-  await page.locator('#outlineWeekSelect').selectOption('7');
-  assert.equal(await weekGroupFor(page, target.weekEight).getAttribute('open'), '');
+  assert.equal(await page.locator('#outlineWeekSelect option[value="7"]').count(), 0, 'No practice-only week remains');
+  await page.locator('#outlineWeekSelect').selectOption('6');
+  assert.equal(await weekGroupFor(page, target.earlier).getAttribute('open'), '');
   assert.equal(await page.locator('#weekTasks details.outline-week-group[open]').count(), 1);
   await page.locator('#outlineNextPartialBtn').click();
   assert.equal(await weekGroupFor(page, target.partial).getAttribute('open'), '');
@@ -325,7 +333,8 @@ test('Back and Forward restore an expanded week, task details, and scroll positi
   const details = page.locator(`#weekTasks details.task-outline-content[data-outline-task-id="${id}"]`);
   await details.locator(':scope > summary').click();
   assert.equal(await details.getAttribute('open'), '');
-  await page.evaluate(() => window.scrollTo(0, Math.min(650, document.documentElement.scrollHeight - innerHeight)));
+  // Capture the settled reading position, even when the page uses smooth scrolling.
+  await page.evaluate(() => window.scrollTo({ top: Math.min(650, document.documentElement.scrollHeight - innerHeight), behavior: 'instant' }));
   const priorScroll = await page.evaluate(() => window.scrollY);
   await page.locator('.nav-item[data-view="overview"]').click();
   await page.locator('#navigationBackBtn').click();
@@ -340,7 +349,7 @@ test('Back and Forward restore an expanded week, task details, and scroll positi
 });
 
 test('recorded practice steps and completed progress remain auditable with update times', { timeout: 30_000 }, async t => {
-  const page = await pageAt(t);
+  const page = await pageAt(t, 1280, { practiceFixture: true });
   const sample = await page.evaluate(() => {
     const tasks = DATA.milestones.find(goal => goal.id === 'yibo').taskIds.map(id => taskById.get(id));
     const practice = tasks.find(task => task.activity === 'practice' && task.steps?.length >= 3);
@@ -374,7 +383,7 @@ test('recorded practice steps and completed progress remain auditable with updat
 });
 
 test('saved record links open safely while punctuation and markup stay outside links', { timeout: 30_000 }, async t => {
-  const page = await pageAt(t);
+  const page = await pageAt(t, 1280, { practiceFixture: true });
   const practice = await page.evaluate(() => DATA.milestones.find(goal => goal.id === 'yibo').taskIds
     .find(id => taskById.get(id).activity === 'practice'));
   const note = '演示 https://example.com/demo)。配对 https://example.com/paired(ok)；资料 https://example.com/run，<img src=x onerror=window.__injected=true> javascript:alert(1) ftp://example.com/file';
@@ -490,21 +499,22 @@ test('scoped and search views keep one visible title and history restores visibl
     'Returning to a scoped view must not focus its hidden weekly heading');
 });
 
-test('milestone summary advances after required completion and returns when selftest is reopened', { timeout: 30_000 }, async t => {
+test('milestone summary advances after the last video and returns when it is reopened', { timeout: 30_000 }, async t => {
   const page = await pageAt(t);
   await page.locator('.nav-item[data-view="milestones"]').click();
-  const yibo = page.locator('#milestones [data-milestone-id="yibo"]');
+  const yunzhujiao = page.locator('#milestones [data-milestone-id="yunzhujiao"]');
   assert.match(await page.locator('#milestoneSummary .roadmap-next small').textContent(), /下一项目目标/);
-  assert.equal(await yibo.locator('[data-milestone-review]').count(), 0, 'The project has no separate acceptance action');
-  const ids = await page.evaluate(() => DATA.milestones.find(goal => goal.id === 'yibo').taskIds);
+  assert.equal(await yunzhujiao.locator('[data-milestone-review]').count(), 0, 'The project has no separate acceptance action');
+  const ids = await page.evaluate(() => DATA.milestones.find(goal => goal.id === 'yunzhujiao').taskIds);
   await seedEntries(page, Object.fromEntries(ids.map(id => [id, { done: true }])));
-  assert.equal(await yibo.locator('.goal-status').textContent(), '已完成');
+  assert.equal(await yunzhujiao.locator('.goal-status').textContent(), '已完成');
+  assert.match(await page.locator('#milestoneSummary .roadmap-next strong').textContent(), /Course Studio/);
+  assert.match(await page.locator('#milestoneSummary .roadmap-completed strong').textContent(), /2 \/ 3/);
+  assert.equal(ids.length, 9);
+  await seedEntries(page, { [ids.at(-1)]: { done: false }, 'edoyun-module-v1-yunzhujiao-package-selftest': { done: true } });
+  assert.notEqual(await yunzhujiao.locator('.goal-status').textContent(), '已完成');
   assert.match(await page.locator('#milestoneSummary .roadmap-next strong').textContent(), /云助教/);
   assert.match(await page.locator('#milestoneSummary .roadmap-completed strong').textContent(), /1 \/ 3/);
-  await seedEntries(page, { 'edoyun-module-v1-yibo-selftest': { done: false } });
-  assert.notEqual(await yibo.locator('.goal-status').textContent(), '已完成');
-  assert.match(await page.locator('#milestoneSummary .roadmap-next strong').textContent(), /易播/);
-  assert.match(await page.locator('#milestoneSummary .roadmap-completed strong').textContent(), /0 \/ 3/);
 });
 
 async function reloadOutline(page) {
@@ -520,8 +530,7 @@ async function syncRecordRefresh(page) {
 test('refresh restores the outline scope, located week, expanded task and cursor', { timeout: 30_000 }, async t => {
   const page = await pageAt(t);
   const sample = await page.evaluate(() => {
-    const id = DATA.milestones.find(goal => goal.id === 'yibo').taskIds
-      .find(id => taskById.get(id).week === 7 && taskById.get(id).activity === 'practice');
+    const id = DATA.milestones.find(goal => goal.id === 'yibo').taskIds.at(-1);
     return { id, week: taskById.get(id).week };
   });
   await page.locator('#projectProgressDetails > summary').click();
@@ -574,14 +583,14 @@ test('expired outline weeks and foreign task ids are discarded without changing 
   const page = await pageAt(t);
   const sample = await page.evaluate(() => {
     const ids = DATA.milestones.find(goal => goal.id === 'yibo').taskIds;
-    const id = ids.find(id => taskById.get(id).week === 7 && taskById.get(id).activity === 'practice');
+    const id = ids.at(-1);
     const foreign = allTasks.find(task => task.track === 'ls' && task.week === 8).id;
-    return { id, foreign, ids, week: 7, scope: { phase: 'courses', track: 'ydy', project: 'yibo' } };
+    return { id, foreign, ids, week: taskById.get(id).week, scope: { phase: 'courses', track: 'ydy', project: 'yibo' } };
   });
   await page.evaluate(sample => localStorage.setItem(UI_STORE_KEY, JSON.stringify({
     view: 'planner', phase: 'courses', week: 1, filter: 'all', track: 'ydy', search: '',
     progressScope: sample.scope,
-    outlineState: { scope: JSON.stringify(sample.scope), weeks: [7, 35, 9999],
+    outlineState: { scope: JSON.stringify(sample.scope), weeks: [sample.week, 7, 35, 9999],
       tasks: [sample.id, sample.foreign, 'removed-task-id'], cursor: sample.foreign }
   })), sample);
   await reloadOutline(page);
@@ -598,14 +607,14 @@ test('saved outline expansion from another scope cannot leak into a reopened pro
   const page = await pageAt(t);
   const sample = await page.evaluate(() => {
     const ids = DATA.milestones.find(goal => goal.id === 'yibo').taskIds;
-    const id = ids.find(id => taskById.get(id).week === 7 && taskById.get(id).activity === 'practice');
-    return { id, ids, scope: { phase: 'courses', track: 'ydy', project: 'yibo' },
+    const id = ids.at(-1);
+    return { id, ids, week: taskById.get(id).week, scope: { phase: 'courses', track: 'ydy', project: 'yibo' },
       staleScope: { phase: 'courses', track: 'ls', project: '' } };
   });
   await page.evaluate(sample => localStorage.setItem(UI_STORE_KEY, JSON.stringify({
     view: 'planner', phase: 'courses', week: 1, filter: 'all', track: 'ydy', search: '',
     progressScope: sample.scope,
-    outlineState: { scope: JSON.stringify(sample.staleScope), weeks: [7], tasks: [sample.id], cursor: sample.id }
+    outlineState: { scope: JSON.stringify(sample.staleScope), weeks: [sample.week], tasks: [sample.id], cursor: sample.id }
   })), sample);
   await reloadOutline(page);
   assert.deepEqual(await page.evaluate(() => progressListScope), sample.scope);
@@ -619,16 +628,16 @@ test('saved outline expansion from another scope cannot leak into a reopened pro
 test('outline record links retain focus within the same task and record after mock sync', { timeout: 30_000 }, async t => {
   const page = await pageAt(t);
   const sample = await page.evaluate(() => {
-    const ids = DATA.milestones.find(goal => goal.id === 'yibo').taskIds
-      .filter(id => taskById.get(id).activity === 'practice').slice(0, 2);
+    const ids = DATA.milestones.find(goal => goal.id === 'yibo').taskIds;
     return { first: ids[0], target: ids[1] };
   });
   const href = 'https://example.com/shared-result';
   await page.evaluate(({ sample, href }) => {
     const stamp = freshTimestamp();
     for (const id of [sample.first, sample.target]) {
+      const segment = taskLearningSegments(taskById.get(id))[0];
       state.entries[id] = createEntry(true, stamp, `成果 ${href}`,
-        { kind: 'practice', workedMinutes: 20, completedSteps: [0], note: `学习 ${href}` });
+        { kind: 'video', segmentIndex: 0, positionSecond: segment.startSecond + 10, note: `学习 ${href}` });
     }
     localRevision++; saveState(); render();
   }, { sample, href });
@@ -697,17 +706,16 @@ test('milestone evidence links keep their project focus across mock sync and dis
 
 async function scopedFilterFixture(page) {
   const sample = await page.evaluate(() => {
-    const tasks = DATA.milestones.find(goal => goal.id === 'yibo').taskIds.map(id => taskById.get(id));
+    const ids = DATA.milestones.find(goal => goal.id === 'yibo').taskIds;
     return {
-      done: tasks.find(task => task.week === 1 && task.activity === 'video').id,
-      partial: tasks.find(task => task.week === 7 && task.activity === 'practice').id,
-      pending: tasks.find(task => task.week === 6 && task.activity === 'practice').id,
+      done: ids[0], partial: ids.at(-1), pending: ids.at(-2),
+      partialWeek: taskById.get(ids.at(-1)).week, pendingWeek: taskById.get(ids.at(-2)).week,
       scope: { phase: 'courses', track: 'ydy', project: 'yibo' }
     };
   });
   await seedEntries(page, {
     [sample.done]: { done: true },
-    [sample.partial]: { done: false, progress: { kind: 'practice', workedMinutes: 20, completedSteps: [0] } }
+    [sample.partial]: { done: false, progress: await videoStop(page, sample.partial) }
   });
   await page.locator('#projectProgressDetails > summary').click();
   await page.locator('#progress-project-total-yibo').click();
@@ -757,14 +765,14 @@ async function assertFilterReading(page, expected, message) {
 test('completion filters keep separate reading positions across switching and refresh', { timeout: 30_000 }, async t => {
   const page = await pageAt(t);
   const sample = await scopedFilterFixture(page);
-  const all = await locateFilterReading(page, 'all', sample.partial, 7, 420);
+  const all = await locateFilterReading(page, 'all', sample.partial, sample.partialWeek, 420);
   const done = await locateFilterReading(page, 'done', sample.done, 1, 0);
   assert.equal(await page.locator('#weekTasks .outline-week-group').count(), 1,
-    'The completed view must exercise the regression where the final module week is filtered out');
+    'The completed view must exercise the regression where the final video week is filtered out');
   await page.locator('#taskFilter').selectOption('all');
   await assertFilterReading(page, all, 'Returning from completed to all');
-  const pending = await locateFilterReading(page, 'pending', sample.pending, 6, 260);
-  const partial = await locateFilterReading(page, 'partial', sample.partial, 7, 100);
+  const pending = await locateFilterReading(page, 'pending', sample.pending, sample.pendingWeek, 260);
+  const partial = await locateFilterReading(page, 'partial', sample.partial, sample.partialWeek, 100);
   for (const expected of [all, pending, partial, done]) {
     await page.locator('#taskFilter').selectOption(expected.filter);
     await assertFilterReading(page, expected, `Returning to ${expected.filter}`);
@@ -781,7 +789,7 @@ test('completion filters keep separate reading positions across switching and re
 test('Back and Forward restore the correct completion filter reading state', { timeout: 30_000 }, async t => {
   const page = await pageAt(t);
   const sample = await scopedFilterFixture(page);
-  const all = await locateFilterReading(page, 'all', sample.partial, 7, 420);
+  const all = await locateFilterReading(page, 'all', sample.partial, sample.partialWeek, 420);
   const done = await locateFilterReading(page, 'done', sample.done, 1, 0);
   // Changing the status and explicitly locating its week are separate browsing positions.
   for (let step = 0; step < 2; step++) {
@@ -826,7 +834,7 @@ test('application preparation waits for the teacher-confirmed resume without pro
 test('reopening the same progress count resumes its filter-specific outline reading', { timeout: 30_000 }, async t => {
   const page = await pageAt(t);
   const sample = await scopedFilterFixture(page);
-  const all = await locateFilterReading(page, 'all', sample.partial, 7, 420);
+  const all = await locateFilterReading(page, 'all', sample.partial, sample.partialWeek, 420);
   const done = await locateFilterReading(page, 'done', sample.done, 1, 120);
   await page.locator('.nav-item[data-view="overview"]').click();
   await page.locator('#progress-project-total-yibo').click();
@@ -844,7 +852,7 @@ test('reopening the same progress count resumes its filter-specific outline read
 test('ordinary navigation resumes an outline without overwriting it with the other page scroll', { timeout: 30_000 }, async t => {
   const page = await pageAt(t, 390);
   const sample = await scopedFilterFixture(page);
-  const expected = await locateFilterReading(page, 'all', sample.partial, 7, 520);
+  const expected = await locateFilterReading(page, 'all', sample.partial, sample.partialWeek, 520);
   for (const view of ['overview', 'milestones']) {
     await page.locator(`.nav-item[data-view="${view}"]`).click();
     await page.evaluate(() => window.scrollTo({ top: 900, behavior: 'instant' }));
@@ -852,12 +860,15 @@ test('ordinary navigation resumes an outline without overwriting it with the oth
     await assertFilterReading(page, expected, `Returning from ${view}`);
   }
   // Leave before the scroll debounce fires; navigation must capture the current position itself.
-  await page.evaluate(() => {
+  const originalScroll = expected.scroll;
+  expected.scroll = await page.evaluate(() => {
     window.scrollTo({ top: 650, behavior: 'instant' });
+    const reached = scrollY;
     document.querySelector('.nav-item[data-view="overview"]').click();
+    return reached;
   });
+  assert.ok(expected.scroll > originalScroll, 'The test must leave from a new reading position');
   await page.locator('.nav-item[data-view="planner"]').click();
-  expected.scroll = 650;
   await assertFilterReading(page, expected, 'Immediate navigation after scrolling');
   await reloadOutline(page);
   await assertFilterReading(page, expected, 'Refresh after navigation resumes the same reading position');
@@ -943,7 +954,7 @@ test('Back and Forward preserve all-phase records and their located original-pro
     for (const task of tasks) state.entries[task.id] = createEntry(true, stamp);
     localRevision++; saveState();
     continueTrackChoice = 'ydy'; renderContinue();
-    const task = tasks.find(task => task.projectId === 'studio-course' && task.activity === 'practice');
+    const task = tasks.find(task => task.projectId === 'studio-course' && task.activity === 'video');
     return { id: task.id, week: task.week };
   });
   await page.locator('#continueBox [data-continue-records]').click();
@@ -964,7 +975,7 @@ test('Back and Forward preserve all-phase records and their located original-pro
 test('clearing an outline status filter keeps the resumed position after focus, re-entry and refresh', { timeout: 30_000 }, async t => {
   const page = await pageAt(t, 390);
   const sample = await scopedFilterFixture(page);
-  const expected = await locateFilterReading(page, 'all', sample.partial, 7, 520);
+  const expected = await locateFilterReading(page, 'all', sample.partial, sample.partialWeek, 520);
   await page.locator('#taskFilter').selectOption('done');
   await page.locator('#clearFiltersBtn').click();
   // Focus can trigger a smooth scroll that overwrites the saved position after the action returns.
@@ -979,7 +990,7 @@ test('clearing an outline status filter keeps the resumed position after focus, 
 });
 
 test('a note-only practice record is visible in details, outlines and weekday and weekend recommendations', { timeout: 30_000 }, async t => {
-  const page = await pageAt(t);
+  const page = await pageAt(t, 1280, { practiceFixture: true });
   const id = 'edoyun-module-v1-yibo-environment-ipc';
   const note = '已检查构建配置 https://example.com/build';
   await page.evaluate(id => openTaskDetails(id), id);
@@ -1029,7 +1040,7 @@ test('a note-only practice record is visible in details, outlines and weekday an
 });
 
 test('milestones distinguish empty progress from minutes, steps, notes and video stops without increasing completion', { timeout: 30_000 }, async t => {
-  const page = await pageAt(t);
+  const page = await pageAt(t, 1280, { practiceFixture: true });
   await page.locator('.nav-item[data-view="milestones"]').click();
   const practice = 'edoyun-module-v1-yibo-environment-ipc';
   const video = 'ydy5h-v1-w01-yibo';
@@ -1058,39 +1069,39 @@ test('milestones distinguish empty progress from minutes, steps, notes and video
 test('milestones preserve partial and overdue rules while old review flags cannot override required completion', { timeout: 30_000 }, async t => {
   const page = await pageAt(t);
   const sample = await page.evaluate(() => {
-    const goal = DATA.milestones.find(item => item.id === 'yibo');
+    const goal = DATA.milestones.find(item => item.id === 'yunzhujiao');
     return { ids: goal.taskIds, date: dateAt(goal.date, 1),
       ls: allTasks.find(task => task.track === 'ls').id };
   });
   await seedEntries(page, {
     [sample.ls]: { done: false, progress: { kind: 'video', segmentIndex: 0, positionSecond: 60 } },
-    'edoyun-module-v1-yibo-environment-ipc': { done: false, progress: { kind: 'practice', workedMinutes: 60, completedSteps: [] } }
+    [sample.ids[0]]: { done: false, progress: await videoStop(page, sample.ids[0]) }
   });
   await page.locator('.nav-item[data-view="milestones"]').click();
   const courses = page.locator('[data-milestone-id="courses"]');
   assert.equal(await courses.locator('.goal-status').textContent(), '进行中');
   assert.equal(await courses.locator('.goal-meter').getAttribute('aria-valuenow'), '0');
-  const yibo = page.locator('[data-milestone-id="yibo"]');
-  assert.equal(await yibo.locator('.goal-status').textContent(), '进行中');
+  const yunzhujiao = page.locator('[data-milestone-id="yunzhujiao"]');
+  assert.equal(await yunzhujiao.locator('.goal-status').textContent(), '进行中');
   await page.clock.setFixedTime(new Date(`${sample.date}T04:00:00Z`));
   await page.evaluate(() => render());
-  assert.equal(await yibo.locator('.goal-status').textContent(), '待补');
-  assert.equal(await yibo.locator('.goal-progress-label > strong').textContent(), `0 / ${await page.evaluate(() => DATA.milestones.find(item => item.id === 'yibo').taskIds.length)}`);
+  assert.equal(await yunzhujiao.locator('.goal-status').textContent(), '待补');
+  assert.equal(await yunzhujiao.locator('.goal-progress-label > strong').textContent(), `0 / ${await page.evaluate(() => DATA.milestones.find(item => item.id === 'yunzhujiao').taskIds.length)}`);
   await seedEntries(page, Object.fromEntries(sample.ids.map(id => [id, { done: true }])));
-  assert.equal(await yibo.locator('.goal-status').textContent(), '已完成');
-  assert.equal(await yibo.locator('.goal-progress-label > strong').textContent(), `${sample.ids.length} / ${sample.ids.length}`);
-  const reviewKey = await page.evaluate(() => milestoneReviewKey('yibo'));
+  assert.equal(await yunzhujiao.locator('.goal-status').textContent(), '已完成');
+  assert.equal(await yunzhujiao.locator('.goal-progress-label > strong').textContent(), `${sample.ids.length} / ${sample.ids.length}`);
+  const reviewKey = await page.evaluate(() => milestoneReviewKey('yunzhujiao'));
   await seedEntries(page, { [reviewKey]: { done: true } });
-  assert.equal(await yibo.locator('.goal-status').textContent(), '已完成');
+  assert.equal(await yunzhujiao.locator('.goal-status').textContent(), '已完成');
   await seedEntries(page, Object.fromEntries(sample.ids.map(id => [id, { done: false }])));
-  assert.equal(await yibo.locator('.goal-status').textContent(), '待补', 'An old review cannot hide reopened required tasks');
-  assert.equal(await yibo.locator('.goal-progress-label > strong').textContent(), `0 / ${await page.evaluate(() => DATA.milestones.find(item => item.id === 'yibo').taskIds.length)}`);
+  assert.equal(await yunzhujiao.locator('.goal-status').textContent(), '待补', 'An old review cannot hide reopened required tasks');
+  assert.equal(await yunzhujiao.locator('.goal-progress-label > strong').textContent(), `0 / ${await page.evaluate(() => DATA.milestones.find(item => item.id === 'yunzhujiao').taskIds.length)}`);
 });
 
 test('practice progress toast leaves manual completion reachable and each Undo restores only its own change', { timeout: 90_000 }, async t => {
   const id = 'edoyun-module-v1-yibo-environment-ipc';
   for (const width of [320, 390, 1280]) {
-    const page = await pageAt(t, width);
+    const page = await pageAt(t, width, { practiceFixture: true });
     await page.evaluate(taskId => openTaskDetails(taskId), id);
     await page.locator('#practiceSessionMinutes').fill('40');
     await page.locator('[data-progress-step="0"]').check();
@@ -1129,7 +1140,7 @@ test('practice progress toast leaves manual completion reachable and each Undo r
 });
 
 test('a pending Undo follows the topmost confirmation and returns to the task, then the page', { timeout: 30_000 }, async t => {
-  const page = await pageAt(t, 390);
+  const page = await pageAt(t, 390, { practiceFixture: true });
   await page.evaluate(id => openTaskDetails(id), 'edoyun-module-v1-yibo-environment-ipc');
   await page.locator('#practiceSessionMinutes').fill('40');
   await page.locator('[data-progress-action="save-practice"]').click();
@@ -1154,7 +1165,7 @@ test('a pending Undo follows the topmost confirmation and returns to the task, t
 });
 
 test('Escape from a focused Undo restores keyboard focus after cancelling a dirty-exit confirmation', { timeout: 30_000 }, async t => {
-  const page = await pageAt(t, 390);
+  const page = await pageAt(t, 390, { practiceFixture: true });
   const id = 'edoyun-module-v1-yibo-environment-ipc';
   await page.evaluate(taskId => openTaskDetails(taskId), id);
   await page.locator('#practiceSessionMinutes').fill('40');
@@ -1184,7 +1195,7 @@ test('Escape from a focused Undo restores keyboard focus after cancelling a dirt
 
 test('a long mobile toast wraps without hiding task controls or leaving an empty footer spacer', { timeout: 30_000 }, async t => {
   const page = await pageAt(t, 320);
-  await page.evaluate(id => openTaskDetails(id), 'edoyun-module-v1-yibo-environment-ipc');
+  await page.evaluate(id => openTaskDetails(id), 'ydy5h-v1-w01-yibo');
   await page.evaluate(() => showToast('这条较长的学习记录提示用于检查小屏幕换行。请核对本次保存的实践分钟数、步骤和任务状态，然后决定是否完成打卡。'.repeat(2),
     { label: '撤销', run: () => {} }));
   const lines = await page.locator('#taskDialog .toast > span').evaluate(span => {
@@ -1218,7 +1229,7 @@ test('a long mobile toast wraps without hiding task controls or leaving an empty
 });
 
 test('an older progress Undo cannot erase a newer record for the same task received from sync', { timeout: 30_000 }, async t => {
-  const page = await pageAt(t);
+  const page = await pageAt(t, 1280, { practiceFixture: true });
   const id = 'edoyun-module-v1-yibo-environment-ipc';
   await page.evaluate(taskId => openTaskDetails(taskId), id);
   await page.locator('#practiceSessionMinutes').fill('40');
@@ -1242,7 +1253,7 @@ test('an older progress Undo cannot erase a newer record for the same task recei
 });
 
 test('undoing completion during an unsaved edit updates the footer without discarding the draft', { timeout: 30_000 }, async t => {
-  const page = await pageAt(t, 390);
+  const page = await pageAt(t, 390, { practiceFixture: true });
   const id = 'edoyun-module-v1-yibo-environment-ipc';
   await page.evaluate(taskId => openTaskDetails(taskId), id);
   assert.match(await page.locator('label[for="taskProgressNote"]').textContent(), /学习记录/);
@@ -1275,17 +1286,16 @@ test('undoing completion during an unsaved edit updates the footer without disca
 
 test('an ordinary Undo still restores its task when another task receives a newer record', { timeout: 30_000 }, async t => {
   const page = await pageAt(t);
-  const first = 'edoyun-module-v1-yibo-environment-ipc';
-  const second = 'edoyun-module-v1-yibo-socket-thread';
-  await seedEntries(page, { [first]: { done: false,
-    progress: { kind: 'practice', workedMinutes: 15, completedSteps: [0] } } });
+  const [first, second] = await page.evaluate(() => DATA.milestones.find(goal => goal.id === 'yibo').taskIds.slice(0, 2));
+  const firstProgress = await videoStop(page, first);
+  await seedEntries(page, { [first]: { done: false, progress: firstProgress } });
   await page.evaluate(id => changeTask(id, true), first);
   await page.locator('#toastRegion .toast-action').waitFor();
   await seedEntries(page, { [second]: { done: true } });
   await page.locator('#toastRegion .toast-action').click();
   assert.deepEqual(await page.evaluate(([a, b]) => ({ firstDone: taskDone(a), firstProgress: taskProgress(a),
     secondDone: taskDone(b) }), [first, second]),
-  { firstDone: false, firstProgress: { kind: 'practice', workedMinutes: 15, completedSteps: [0] }, secondDone: true },
+  { firstDone: false, firstProgress, secondDone: true },
   'A change to an unrelated task must not disable a valid single-task Undo');
 });
 
@@ -1322,8 +1332,8 @@ test('Undo checks a newer localStorage record even before a storage event, but k
 });
 
 test('partial-import and reset Undo reject an entire batch if one affected task changes afterward', { timeout: 60_000 }, async t => {
-  const [first, second] = ['edoyun-module-v1-yibo-environment-ipc', 'edoyun-module-v1-yibo-socket-thread'];
   const imported = await pageAt(t);
+  const [first, second] = await imported.evaluate(() => DATA.milestones.find(goal => goal.id === 'yibo').taskIds.slice(0, 2));
   await imported.locator('#openSyncBtn').click();
   const backup = { version: 3, entries: Object.fromEntries([first, second].map(id =>
     [id, { done: true, updatedAt: '2026-10-01T00:00:00.000Z' }])) };
@@ -1354,15 +1364,14 @@ test('partial-import and reset Undo reject an entire batch if one affected task 
   assert.match(await cleared.locator('#toastRegion .toast').textContent(), /记录已更新.*未撤销/);
 });
 
-test('transition-week preview keeps distinct visible day types and full accessible labels at every width', { timeout: 60_000 }, async t => {
+test('v4 transition-week preview keeps distinct visible day types and full accessible labels at every width', { timeout: 60_000 }, async t => {
   const categories = [
-    { short: /零声/, full: /零声课程/ }, { short: /零声/, full: /零声课程/ },
-    { short: /空闲|无固定任务/, full: /无固定任务/ }, { short: /空闲|无固定任务/, full: /无固定任务/ },
-    { short: /空闲|无固定任务/, full: /无固定任务/ }, { short: /项目/, full: /易道云.*项目/ },
+    ...Array(4).fill({ short: /零声/, full: /零声课程/ }),
+    { short: /空闲|无固定任务/, full: /无固定任务/ }, { short: /视频|易道云/, full: /易道云视频/ },
     { short: /周日|机动/, full: /周日机动/ }
   ];
   for (const width of [320, 390, 1280]) {
-    const page = await pageAt(t, width);
+    const page = await pageAt(t, width, { videoOnly: true });
     const lastZeroVoiceDate = await page.evaluate(() => allTasks.filter(task => task.track === 'ls').at(-1).date);
     await page.clock.setFixedTime(new Date(`${lastZeroVoiceDate}T12:00:00+08:00`));
     await page.evaluate(() => render());
@@ -1474,7 +1483,7 @@ test('keyboard Undo restores a safe list focus without completing the next task'
 });
 
 test('an expired Undo inside dirty confirmation leaves focus in the modal and returns safely to its task', { timeout: 30_000 }, async t => {
-  const page = await pageAt(t, 390, { clockInstall: true });
+  const page = await pageAt(t, 390, { clockInstall: true, practiceFixture: true });
   const id = 'edoyun-module-v1-yibo-environment-ipc';
   await page.evaluate(taskId => openTaskDetails(taskId), id);
   await page.locator('#practiceSessionMinutes').fill('40');

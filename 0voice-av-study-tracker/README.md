@@ -6,14 +6,13 @@ A deployable study tracker for the 0voice audio-video learning plan.
 
 - Responsive workspace with Today, Weekly Plan, and Milestones views
 - One-click check-ins with Undo and precise video segment times
-- Separate course and career navigation: 33 course weeks, three reference calendar weeks for weekday project materials and Saturday skill inventories, then teacher confirmation and relative interview sessions
-- Weekly topics for 0voice and Edoyun/project work, plus source and completion filters
+- Separate course and career navigation, with 34 course weeks and three reference weeks for materials
+- Weekly topics for 0voice, Edoyun videos and Course Studio project work, plus source and completion filters
 - Direct next-lesson details, month-grouped week selection, and mobile bottom navigation
 - Back/Forward location history with Alt+Left/Right, restoring tasks, views, filters and scroll positions
 - Continue from actual progress, including missed sessions and optional early study, while keeping calendar dates intact
-- Resume video segments from a saved timestamp and project work from saved steps and elapsed minutes
-- Keep early weekday project practice to a resumable 40-minute session without changing the original task workload
-- Project completion follows required courses, practice and final self-test; requirements, application preparation and historical evidence expand on demand and retain their reading state during navigation
+- Resume video segments from a saved timestamp and career materials from saved steps
+- Course Studio milestones track video, source study and implementation work
 - Local cache for offline use
 - Server-side sync for multi-device progress sharing
 - Optional sync key protection
@@ -21,39 +20,46 @@ A deployable study tracker for the 0voice audio-video learning plan.
 - Queued sync that preserves check-ins made during an earlier request, validates acknowledgements, and retries temporary failures
 - Refresh progress while the page is visible, resolve open-draft conflicts, and preserve full restores across browser tabs
 
-The frontend lives in `study-tracker.html` (schedule data), `tracker-ui.css` (layout), and `tracker-ui.js` (interaction and sync). Keep these three files together when copying or deploying the project. Open **数据与同步** to manage the sync key and backup files. Previous schedule records remain archived. Compatible video intervals retain their recorded progress. Rewritten practice and career modules link to historical notes, evidence and timestamps without inheriting completion for a different scope.
+The frontend lives in `study-tracker.html` (schedule data), `tracker-ui.css` (layout), and `tracker-ui.js` (interaction and sync). Keep these three files together when copying or deploying the project. Open **数据与同步** to manage the sync key and backup files. Previous schedule records remain archived. Compatible video intervals retain their recorded progress. Archived notes, evidence and timestamps remain available in backups.
 
 ## Current study plan
 
-The plan targets **C++ streaming media servers**. There are **208 independent records: 207 required and one on-demand remediation pool**, across **33 course/practice weeks and three material-preparation reference weeks**. Actual progress controls recommendations; reference dates never mark unfinished work complete.
+The main project is **Course Studio V1.0**. Weekdays cover the original application and the V1.0 implementation. Saturdays cover 0voice streaming media, RTSP and WebRTC. The 267 records cover 244 learning tasks and 23 career tasks. See [the detailed schedule](study-plan.md) for weekly topics and check-in dates.
 
-**0voice now contains 117 original videos, 81:15:33 in total, split into 122 weekday sessions.** The first 121 sessions are exactly 40 minutes; the final session contains the remaining 35:33. Long videos span days and short videos share a session, with exact source timestamps. The reference calendar remains October 5, 2026 onward and finishes **March 23, 2027**. Existing covered intervals remain covered; the new schedule does not restart completed videos.
+**Edoyun and Course Studio** cover 165 lessons (84:18:49) in 30 video sessions. Yibo is confirmed complete and retains its six original records. The last four Cloud Teaching sessions fall on December 14, 17, 21 and 24, 2026.
 
-The 12-module sequence is media API → encoding/FLV → MP4/hardware processing/filters → RTMP → HLS protocol → SRS core/HTTP-FLV → SRS distribution/clusters/HLS → RTSP/RTP/RTCP → ZLMediaKit → WebRTC foundations → SRS RTC/transport → WHIP/WHEP. Selected lessons retain their original order inside each course; SRS HLS 154→155→156 corrects a catalog ordering error. RTMP finishes December 4 and SRS core starts December 11. Weekly themes follow actual source topics. Course selection, daily time, completion date and Edoyun schedules are unchanged.
+The Course Studio budget is **440 hours** over 22 weeks, with up to four hours per weekday. The original application takes 196 hours and V1.0 takes 228 hours, for 424 scheduled hours. The remaining 16 hours are available for troubleshooting or catch-up and require no check-ins.
 
-Added required videos are RTSP/RTP/SDP/RTCP lessons 158–166 and 2026 WHIP/WHEP lessons 1–4. Only the selected required 0voice courses are listed; additional courses can be chosen later as needed. Historical learning records remain available in backups. Previously mastered C++/Linux, FFmpeg memory and elementary bitstream/container topics are not added. Explicit duplicate versions retain only the newer course: FFmpeg 6.0 FLV remains required; 4.2 stays historical only.
+| Course Studio work | Reference dates | Hours | Scope |
+| --- | --- | ---: | --- |
+| Original application | 2026-12-28 to 2027-03-11, around the SRS sessions | 196 | 48 videos, source units 00–33 and an integrated assessment |
+| V1.0 units 2.1–2.2 | 2027-02-24 to 2027-03-01 | 14 | Build SRS, publish a test clip with FFmpeg and play it in VLC before source unit 30 |
+| V1.0 units 2.3–2.30 | 2027-03-12 to 2027-05-27 | 214 | Trace SRS delivery, implement local output and recovery, add monitoring and run regression tests |
 
-All **165 Edoyun lessons and 84:18:49 of video** remain scheduled once, with their IDs and exact intervals unchanged. Projects run strictly in series: **Yibo → Cloud Teaching → Course Studio**. Each project's required video, practice and self-test must finish before the next. The 35 complete practice modules retain their content and a **103.5-hour initial estimate**.
+The 48 videos (23:05:23) are grouped by topic into 15 sessions that finish on March 4. Each session counts toward the day's four hours and has a separate check-in from the source work. The 49 source sessions include the assessment. The 58 V1.0 sessions include the early SRS work. All 122 Course Studio records count toward the May 27 milestone.
 
-| Project | Video dates and weekly ceiling | Practice modules / estimate | Project self-test target |
-| --- | --- | --- | --- |
-| Yibo Linux server | 2026-10-10–2026-11-14, at most 5 hours | 10 / 24 hours | 2026-11-28 |
-| Cloud Teaching | 2026-12-05–2027-01-30, at most 4 hours | 11 / 33.5 hours | 2027-02-06 |
-| Course Studio | 2027-02-20–2027-05-08, at most 2 hours | 14 / 46 hours | 2027-05-20 |
+**0voice covers 98 source videos in 107 sessions (69:26:27 of video)**. The 23 earlier sessions (15:20:00) retain their dates and IDs. The remaining 84 sessions keep their IDs and playback intervals across 24 Saturdays. Each Saturday has three or four sessions, averaging 2 hours 17 minutes and taking up to 2 hours 40 minutes. Sundays stay flexible.
 
-Weekdays remain 0voice until it is actually complete, then provide up to 40 minutes for the current project's eligible practice. The reference transition is **March 24**. Days awaiting prerequisite videos stay flexible. Saturday video and practice are separate; practice is capped at 3.5 hours in weeks 1–17 and five hours thereafter. After 0voice, the reference schedule uses up to three Saturday practice hours and continues eligible modules on weekdays. Sundays remain free. The busiest fixed week is **11 hours 50 minutes**. Required learning initially ends May 20, before the May 31 course deadline and June 7 platform expiry. No independent portfolio or extra feature phase is required.
+| Block | Sessions | Reference dates | Video duration |
+| --- | ---: | --- | ---: |
+| A · RTMP, recording, mixing, SRS and HTTP-FLV | 1–36 | 2026-12-19 to 2027-02-27 | 23:24:40 |
+| B · RTSP, RTP/RTCP and ZLMediaKit | 37–54 | 2027-02-27 to 2027-04-03 | 11:44:58 |
+| C · WebRTC signaling, SRS playback and browser capture | 55–69 | 2027-04-03 to 2027-05-01 | 9:31:12 |
+| D · Congestion control, SDP and WHIP/WHEP services | 70–84 | 2027-05-01 to 2027-05-29 | 9:25:37 |
 
-A complete practice module has one task ID, progress record and set of outputs. `workSessions` distributes its workload across dates, without duplicating task counts. Scope still includes Yibo HTTP/database/crypto integration, Cloud load distribution and dual audio/video paths, and Studio YuNet/effects, scene JSON, Transform/Z-order and AI Hooks. Each project has one final self-test with running instructions. Milestones use the same required-task completion as project recommendations: finishing all required work completes the project, and cancelling a check-in reopens it. There is no separate acceptance action. Completion requirements and saved historical evidence are collapsed by default; raw evidence, timestamps, backup and sync remain unchanged. Recording-index/replay, standalone RTC and broader quality/scale projects remain optional directions.
+Session 1 resumes the unviewed parts of lessons 66 (FFmpeg 6.0), 122 and 124. FFmpeg 4.2 remains archived. Session 78 (May 22) combines 9:07 of video and a 30-minute playback review in one check-in. Both tracks are scheduled to finish by May 29, ahead of the May 31 target and June 7 platform expiry. The busiest project week totals 22 hours 40 minutes.
 
-**The Edoyun teacher customizes the resume.** After all learning, four project-preparation modules use 14 weekday sessions of about 40 minutes: completed Remote Control four, Yibo two, Cloud Teaching five and Studio three. Their reference dates are **May 24–June 10**. The user's alternatives of 1, 0.5, 2 and 1.5 rest days replace weekday sessions rather than adding work. Skill inventories occupy May 29 (audio/video, two hours) and June 5 (tooling and C++17, one hour each). The seven modules organize existing work and do not require extra development or a self-written resume.
+**The Edoyun teacher customizes the resume.** The 23 career records follow completion of both tracks. Four project modules use 14 weekday sessions of about 40 minutes from **May 31 to June 17**. Remote Control takes four sessions, Yibo two, Cloud Teaching five and Studio three. The rest-day alternatives of 1, 0.5, 2 and 1.5 days replace weekday sessions. Skill inventories occupy June 5 (audio/video, two hours) and June 12 (tooling and C++17, one hour each). These seven modules organize existing work. Materials can start early once the learning requirements are met.
 
-After all seven material modules, an undated **teacher confirmation event** records discussion notes, the teacher's resume version/link and factual review. Only after actual confirmation do **15 relative interview-preparation sessions, 40 minutes each**, become the default direction. Teacher waiting time and interviews have no fixed calendar completion date. Manually recorded later work cannot bypass unfinished learning, materials or confirmation; reversing confirmation restores its prerequisite without deleting records.
+After all seven modules, an undated **teacher confirmation event** records discussion notes, the teacher's resume version or link and the factual review. Confirmation unlocks **15 interview-preparation sessions of 40 minutes each**. Teacher waiting time and interviews have no fixed calendar deadline. Reversing confirmation restores the prerequisite and keeps later records.
 
-The career page uses the same daily task cards and circular check-ins as the course plan. Search includes required original course titles; outlines and completion counts link to relevant records. Back/Forward and **Alt+Left/Right** preserve views, week/filter selections and scroll positions. Manual early study remains available alongside dependency-aware default recommendations.
+The career page uses the same daily task cards and circular check-ins as the course plan. Search includes required original course titles. Outlines and completion counts link to relevant records. Back/Forward and **Alt+Left/Right** preserve views, week and filter selections and scroll positions. Manual early study remains available alongside dependency-aware default recommendations.
 
-The 154 early 0voice sessions, 122 prior 40-minute sessions and 205 former split lesson entries remain unchanged as historical metadata. Together with earlier archives there are now **322 legacy video tasks, 207 legacy lesson entries, 212 historical reference tasks and 39 legacy practice tasks**. `legacyZeroVoiceVideoRanges` maps each old segment to the exact original source interval, so playback stops and compatible completion carry forward without changing notes, evidence or timestamps. The 122 canonical source sessions also migrate by exact source seconds; `legacyZeroVoiceVideoGenerations` ensures newer cancellations or corrected stops override only their own intervals. Uncovered source tails remain pending; different course versions never inherit completion. Version 3 backups, previewed restore/Undo and cross-device sync preserve both current and archived records. The backend schema is unchanged.
+The archive contains 433 video tasks, including 99 retired 0voice sessions and the previous 12 Course Studio video sessions. The 110 previous Course Studio source and implementation cards remain in `legacyReferenceTasks`. New cards link to earlier records by unit through `historicalTaskIds`. The 36 retired Edoyun practice modules remain available for backup compatibility.
 
-The raw Edoyun catalogue remains outside the repository in `/root/eDaoYun/`. `week.totalMin` contains fixed required 0voice video minutes; `week.scheduledMinutes` sums actual fixed video/session allocations. See [study-plan.md](study-plan.md) for module dates and the weekly reference calendar.
+`legacyZeroVoiceVideoRanges` maps early split lessons to original source intervals. Newer sessions use exact source seconds. `legacyZeroVoiceVideoGenerations` keeps cancellations and corrected stops scoped to the intervals they cover. Uncovered video tails remain pending, and different course versions never inherit completion. Version 3 backups, previewed restore/Undo and cross-device sync preserve current and archived records, including notes, evidence and timestamps. The backend schema is unchanged.
+
+The raw Edoyun catalogue remains outside the repository in `/root/eDaoYun/`. `week.totalMin` tracks 0voice video minutes. `week.scheduledMinutes` counts scheduled work, including the review in session 78, and excludes the 16 reserve hours.
 
 ## Run locally
 

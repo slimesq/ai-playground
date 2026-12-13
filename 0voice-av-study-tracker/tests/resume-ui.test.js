@@ -10,6 +10,9 @@ const path = require('node:path');
 const { before, after, test } = require('node:test');
 const { setTimeout: delay } = require('node:timers/promises');
 const { chromium } = require('playwright');
+const { withPractice } = require('./practice-fixture');
+const { withVideoOnly } = require('./video-only-fixture');
+const { usePracticeFixture, useVideoOnlyFixture } = require('./practice-page');
 
 const project = path.resolve(__dirname, '..');
 const planData = JSON.parse(require('node:fs').readFileSync(path.join(project, 'study-tracker.html'), 'utf8')
@@ -19,8 +22,10 @@ const planTasks = planData.weeks.flatMap(week => week.tasks);
 const dateOffset = (date, days) => new Date(Date.parse(`${date}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
 const instantAt = date => `${date}T04:00:00Z`;
 const initialWeekday = dateOffset(planData.weeks[0].start, 2);
-const firstYiboModule = planTasks.find(task => task.projectId === 'yibo' && task.activity === 'practice');
-const coreHandoff = planTasks.find(task => task.id === 'edoyun-module-v1-studio-course-selftest-handoff');
+const videoPlan = withVideoOnly(planData);
+const practiceTasks = withPractice(videoPlan).weeks.flatMap(week => week.tasks);
+const firstYiboModule = practiceTasks.find(task => task.projectId === 'yibo' && task.activity === 'practice');
+const coreHandoff = practiceTasks.find(task => task.id === 'edoyun-module-v1-studio-course-selftest-handoff');
 const projectWeekday = coreHandoff.workSessions.find(session => { const day = new Date(session.date).getUTCDay(); return day >= 1 && day <= 5; }).date;
 let browser, server, directory, baseURL;
 
@@ -58,7 +63,7 @@ after(async () => {
   if (directory) await fs.rm(directory, { recursive: true, force: true });
 });
 
-async function pageAt(t, instant, width = 390) {
+async function pageAt(t, instant, width = 390, { practice = false, videoOnly = false } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 844 }, timezoneId: 'Asia/Shanghai' });
   const page = await context.newPage();
   page.setDefaultNavigationTimeout(60_000);
@@ -71,13 +76,19 @@ async function pageAt(t, instant, width = 390) {
     const body = route.request().postDataJSON();
     return route.fulfill({ json: { state: { entries: body.state.entries }, serverTime: new Date().toISOString() } });
   });
+  if (practice) await usePracticeFixture(page);
+  if (videoOnly) await useVideoOnlyFixture(page);
   await page.goto(baseURL);
   await page.waitForFunction(() => syncState.reachable !== null && !syncState.busy);
   return page;
 }
 
+function practicePageAt(t, instant, width) {
+  return pageAt(t, instant, width, { practice: true });
+}
+
 test('Today and Continue finish Yibo before Cloud Teaching despite calendar drift or a prematurely completed final gate', { timeout: 30_000 }, async t => {
-  const page = await pageAt(t, instantAt(planData.weeks[0].end), 320);
+  const page = await practicePageAt(t, instantAt(planData.weeks[0].end), 320);
   const target = await page.evaluate(() => {
     const stamp = freshTimestamp();
     const video = allTasks.find(task => task.projectId === 'yibo' && task.activity === 'video');
@@ -129,7 +140,7 @@ test('Today and Continue finish Yibo before Cloud Teaching despite calendar drif
 });
 
 test('weekday project work records actual minutes and cancellation without completing the original Saturday task', { timeout: 30_000 }, async t => {
-  const page = await pageAt(t, instantAt(initialWeekday), 320);
+  const page = await practicePageAt(t, instantAt(initialWeekday), 320);
   await page.evaluate(() => {
     const stamp = freshTimestamp();
     for (const task of requiredLearningTasks().filter(task => task.track === 'ls')) state.entries[task.id] = createEntry(true, stamp);
@@ -196,7 +207,7 @@ test('weekday project work records actual minutes and cancellation without compl
 });
 
 test('weekday practice follows completed prerequisites while Saturday still offers the earliest unfinished video', { timeout: 30_000 }, async t => {
-  const page = await pageAt(t, instantAt(initialWeekday));
+  const page = await practicePageAt(t, instantAt(initialWeekday));
   await page.evaluate(() => {
     const stamp = freshTimestamp();
     for (const task of requiredLearningTasks().filter(task => task.track === 'ls')) state.entries[task.id] = createEntry(true, stamp);
@@ -224,7 +235,7 @@ test('weekday practice follows completed prerequisites while Saturday still offe
 });
 
 test('a remotely completed practice keeps its open session draft without saving it onto the next recommendation', { timeout: 30_000 }, async t => {
-  const page = await pageAt(t, instantAt(initialWeekday));
+  const page = await practicePageAt(t, instantAt(initialWeekday));
   const firstPractice = 'edoyun-module-v1-yibo-environment-ipc';
   const secondWatch = 'ydy5h-v1-w02-yibo';
   const laterPrerequisites = await page.evaluate(() => unfinishedPrerequisites(taskById.get('edoyun-module-v1-yibo-logging')).map(task => task.id));
@@ -259,12 +270,11 @@ test('a remotely completed practice keeps its open session draft without saving 
   assert.equal(await page.evaluate(id => taskDone(id), laterPractice), false);
 });
 
-test('weekday unwatched videos stay in Saturday reminders with links to their original weeks', { timeout: 30_000 }, async t => {
-  const page = await pageAt(t, instantAt(planData.planRhythm.weekdayTransitionDate));
+test('v4 weekday unwatched videos stay in Saturday reminders with links to their original weeks', { timeout: 30_000 }, async t => {
+  const page = await pageAt(t, instantAt(videoPlan.planRhythm.weekdayTransitionDate), 390, { videoOnly: true });
   await page.evaluate(() => {
     const stamp = freshTimestamp();
-    for (const task of requiredTasks().filter(task => task.track === 'ls'
-      || task.track === 'ydy' && task.activity !== 'video')) {
+    for (const task of requiredTasks().filter(task => task.track === 'ls')) {
       state.entries[task.id] = createEntry(true, stamp);
     }
     saveState(); render();
@@ -290,7 +300,7 @@ test('weekday unwatched videos stay in Saturday reminders with links to their or
 });
 
 test('weekday recommendations finish the original course handoff then enter career directly', { timeout: 90_000 }, async t => {
-  const page = await pageAt(t, instantAt(projectWeekday));
+  const page = await practicePageAt(t, instantAt(projectWeekday));
   const target = await page.evaluate(() => {
     const handoff = allTasks.find(task => task.id === 'edoyun-module-v1-studio-course-selftest-handoff');
     const stamp = freshTimestamp();
@@ -330,7 +340,7 @@ test('weekday recommendations finish the original course handoff then enter care
 });
 
 test('on-demand repairs stay outside fixed sessions and mandatory progress while retaining their own records', { timeout: 90_000 }, async t => {
-  const page = await pageAt(t, instantAt(planData.careerWorkflow.preparationStartDate), 320);
+  const page = await practicePageAt(t, instantAt(videoPlan.careerWorkflow.preparationStartDate), 320);
   const target = await page.evaluate(() => {
     const stamp = freshTimestamp();
     for (const task of requiredLearningTasks()) state.entries[task.id] = createEntry(true, stamp);
@@ -362,8 +372,8 @@ test('on-demand repairs stay outside fixed sessions and mandatory progress while
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 });
 
-test('Today keeps unfinished Zero Voice before calendar résumé preparation', { timeout: 90_000 }, async t => {
-  const page = await pageAt(t, `${planData.careerWorkflow.preparationStartDate}T04:00:00Z`);
+test('v4 Today keeps unfinished Zero Voice before calendar résumé preparation', { timeout: 90_000 }, async t => {
+  const page = await pageAt(t, instantAt(videoPlan.careerWorkflow.preparationStartDate), 390, { videoOnly: true });
   const expected = await page.evaluate(() => allTasks.find(task => task.track === 'ls' && !taskDone(task.id)).id);
   assert.equal(await page.locator('#todayBox [data-task-id]').getAttribute('data-task-id'), expected);
   assert.equal(await page.locator('#continue-track-ls').getAttribute('aria-pressed'), 'true');
@@ -371,37 +381,40 @@ test('Today keeps unfinished Zero Voice before calendar résumé preparation', {
   assert.match(await page.locator('#todayHint').textContent(), /先完成零声课程/);
   assert.equal(await page.locator('#todayBox .track.review').count(), 0, 'The calendar cannot promote interview tasks past unfinished coursework');
   await page.locator('#continue-track-ydy').click();
-  assert.equal(await page.locator('#continueBox .continue-task').evaluate(node => taskById.get(node.dataset.taskId).activity), 'practice',
+  assert.equal(await page.locator('#continueBox .continue-task').count(), 0,
     'Manual project selection still keeps weekday videos out of the recommendation');
-  assert.match(await recommendation(page).locator('.continue-prerequisite').textContent(), /前置任务尚未打卡.*周六先补前置课节.*平台课程有效至/);
+  assert.match(await page.locator('#continueBox').textContent(), /周六/);
+  assert.equal(await page.locator('#continueBox [data-week="1"][data-track="ydy"]').count(), 1);
 });
 
 test('résumé preparation waits for learning and teacher confirmation gates applications and relative reviews', { timeout: 90_000 }, async t => {
   const page = await pageAt(t, instantAt(planData.careerWorkflow.preparationStartDate), 320);
   const target = await page.evaluate(() => {
-    const final = allTasks.find(task => task.id === 'edoyun-module-v1-studio-course-selftest-handoff');
+    const final = requiredLearningTasks().filter(task => task.projectId === 'studio-course').at(-1);
     const preparation = DATA.careerWorkflow.preparationTaskIds;
     const stamp = freshTimestamp();
     for (const task of requiredLearningTasks().filter(task => task.id !== final.id)) state.entries[task.id] = createEntry(true, stamp);
     state.entries[preparation[0]] = createEntry(true, stamp, '已有准备记录');
     saveState(); render();
     return { final: final.id, priorCareer: preparation[0], nextCareer: DATA.careerWorkflow.projectPreparationTaskIds[1], preparation,
-      earlyDate: final.endDate, teacher: DATA.careerWorkflow.teacherTaskId,
+      teacher: DATA.careerWorkflow.teacherTaskId,
       firstReview: DATA.careerWorkflow.interviewTaskIds[0] };
   });
   assert.equal(await page.locator('#todayBox [data-task-id]').getAttribute('data-task-id'), target.final);
+  assert.equal(await page.locator('#todayBox .track.review').count(), 0);
   assert.equal(await page.locator('#continue-track-ydy').getAttribute('aria-pressed'), 'true');
-  assert.match(await page.locator('#pageSubtitle').textContent(), /全部学习完成后/);
+  assert.equal(await page.locator('#pageSubtitle').isVisible(), false);
+  assert.match(await page.locator('#todayBox .task-title').textContent(), /V1\.0/);
   await page.locator('#continue-track-review').click();
   assert.equal(await page.locator('#continueBox .continue-task').count(), 0);
   assert.match(await page.locator('#continueBox').textContent(), /全部学习完成后/);
   assert.equal(await page.locator('#continueBox [data-continue-records="review"]').count(), 1);
-  await page.clock.setFixedTime(new Date(instantAt(target.earlyDate)));
+  await page.clock.setFixedTime(new Date(instantAt(dateOffset(planData.careerWorkflow.preparationStartDate, -3))));
   await page.evaluate(id => { state.entries[id] = createEntry(true, freshTimestamp()); saveState(); render(); }, target.final);
   assert.equal(await page.locator('#continue-track-review').getAttribute('aria-pressed'), 'true');
   assert.equal(await page.locator('#todayBox [data-task-id]').getAttribute('data-task-id'), target.nextCareer,
     'Actual early learning completion opens résumé preparation before its suggested date');
-  assert.match(await page.locator('#pageSubtitle').textContent(), /简历|老师/);
+  assert.match(await page.locator('#todayBox .task-title').textContent(), /易播项目梳理/);
   assert.match(await page.locator('#todayBox .duration-chip').textContent(), /本次 40 分钟.*模块预计总 1 小时 20 分钟/);
   await page.locator('#todayBox [data-progress-action="record-session"]').click();
   await page.locator('#savePracticeSessionBtn').click();
@@ -468,7 +481,8 @@ test('career weeks use day cards and session check-ins before explicit module co
   assert.match(await page.locator('#plannerView').getAttribute('class'), /\bis-career-plan\b/);
   assert.equal(await page.locator('#weekTasks [data-career-board]').count(), 0);
   assert.equal(await page.locator('#weekSelect').inputValue(), String(target.week));
-  assert.equal(await page.locator('#weekTopic').textContent(), target.range);
+  assert.ok((await page.locator('#weekSelect option:checked').textContent()).includes(target.range));
+  assert.equal(await page.locator('#weekTopic').isVisible(), false, 'The selected week already shows the dates');
   for (const selector of ['.planner-topbar', '.week-navigation', '#weekMeta', '#allWeeksDetails']) {
     assert.equal(await page.locator(selector).isVisible(), true, `${selector} remains available for the selected career week`);
   }
@@ -525,7 +539,7 @@ test('career weeks use day cards and session check-ins before explicit module co
 });
 
 test('resumed Yibo practice keeps a 40-minute record action in Today after Continue deduplication', { timeout: 90_000 }, async t => {
-  const page = await pageAt(t, instantAt(projectWeekday), 320);
+  const page = await practicePageAt(t, instantAt(projectWeekday), 320);
   const target = await page.evaluate(() => {
     const stamp = freshTimestamp();
     for (const task of allTasks.filter(task => task.track === 'ls'
@@ -567,7 +581,7 @@ test('resumed Yibo practice keeps a 40-minute record action in Today after Conti
 });
 
 test('project session adds actual input to newer remote progress without losing its notes or steps', { timeout: 30_000 }, async t => {
-  const page = await pageAt(t, instantAt(initialWeekday));
+  const page = await practicePageAt(t, instantAt(initialWeekday));
   await page.evaluate(() => {
     const stamp = freshTimestamp();
     for (const task of requiredLearningTasks().filter(task => task.track === 'ls')) state.entries[task.id] = createEntry(true, stamp);
@@ -596,7 +610,7 @@ test('project session adds actual input to newer remote progress without losing 
 });
 
 test('a remote total near the storage ceiling keeps an overflowing draft for correction', { timeout: 30_000 }, async t => {
-  const page = await pageAt(t, instantAt(initialWeekday));
+  const page = await practicePageAt(t, instantAt(initialWeekday));
   await page.evaluate(() => {
     const stamp = freshTimestamp();
     for (const task of requiredLearningTasks().filter(task => task.track === 'ls')) state.entries[task.id] = createEntry(true, stamp);
@@ -629,7 +643,7 @@ test('a remote total near the storage ceiling keeps an overflowing draft for cor
 });
 
 test('Saturday practice recommends its remaining plan but accepts a larger integer actual time', { timeout: 30_000 }, async t => {
-  const page = await pageAt(t, instantAt(firstYiboModule.date));
+  const page = await practicePageAt(t, instantAt(firstYiboModule.date));
   const taskId = 'edoyun-module-v1-yibo-environment-ipc';
   await page.evaluate(id => openTaskDetails(id), taskId);
   assert.match(await page.locator('#practiceSessionLimitHint').textContent(), /2 小时/, 'The Saturday suggestion uses the remaining planned task time, below 300 minutes');
@@ -642,15 +656,16 @@ test('Saturday practice recommends its remaining plan but accepts a larger integ
   assert.equal(await page.evaluate(id => taskDone(id), taskId), false, 'Exceeding the task budget does not complete its deliverables');
 });
 
-test('project selftest completion controls status while old acceptance remains read-only history', { timeout: 90_000 }, async t => {
+test('project video completion controls status while old acceptance remains read-only history', { timeout: 90_000 }, async t => {
   const page = await pageAt(t, instantAt(initialWeekday));
   const target = await page.evaluate(() => {
-    const milestone = DATA.milestones.find(item => item.id === 'yibo');
+    const milestone = DATA.milestones.find(item => item.id === 'yunzhujiao');
     const oldKey = milestone.historicalReviewKeys[0];
     const stamp = `${DATA.weeks[0].start}T00:00:00.000Z`;
     state.entries[oldKey] = createEntry(true, stamp, '旧范围的验收证据');
     saveState(); activateView('milestones');
-    return { id: milestone.id, current: milestoneReviewKey(milestone), oldKey, stamp };
+    return { id: milestone.id, current: milestoneReviewKey(milestone), oldKey, stamp,
+      lastVideo: milestoneTasks(milestone).filter(task => task.activity === 'video').at(-1).id };
   });
   const card = page.locator(`[data-milestone-id="${target.id}"]`);
   assert.notEqual(await card.locator('.goal-status').textContent(), '已完成');
@@ -669,25 +684,25 @@ test('project selftest completion controls status while old acceptance remains r
     saveState(); render();
   }, target.id);
   assert.equal(await card.locator('.goal-status').textContent(), '已完成');
-  assert.equal(await page.evaluate(() => activeProjectLearningGroup()), 'yunzhujiao');
+  assert.equal(await page.evaluate(() => activeProjectLearningGroup()), 'studio-course');
   assert.equal(await page.evaluate(key => state.entries[key] || null, target.current), null,
-    'Completing selftest does not manufacture a separate project review');
+    'Completing all videos does not manufacture a separate project review');
   assert.deepEqual(await page.evaluate(key => state.entries[key], target.oldKey),
     { done: true, updatedAt: target.stamp, evidence: '旧范围的验收证据' });
   await card.locator('.goal-next-task').click();
-  assert.equal(await page.evaluate(() => detailTaskId), 'edoyun-module-v1-yibo-selftest');
+  assert.equal(await page.evaluate(() => detailTaskId), target.lastVideo);
   await page.locator('#detailToggleBtn').click();
   await page.locator('#closeTaskBtn').click();
   assert.notEqual(await card.locator('.goal-status').textContent(), '已完成');
-  assert.equal(await page.evaluate(() => activeProjectLearningGroup()), 'yibo');
+  assert.equal(await page.evaluate(() => activeProjectLearningGroup()), 'yunzhujiao');
   assert.equal(await page.evaluate(key => state.entries[key] || null, target.current), null);
   assert.equal(await page.evaluate(key => state.entries[key].done, target.oldKey), true);
 });
 
-test('unfinished platform videos show their real deadline and expire instead of being deferred to Saturday', { timeout: 90_000 }, async t => {
+test('v4 unfinished platform videos show their real deadline and expire instead of being deferred to Saturday', { timeout: 90_000 }, async t => {
   const expiry = planData.projectLearningScope.find(scope => scope.projectId === 'studio-course').expiresAt
     || planData.planRhythm.courseAccessDeadline;
-  const page = await pageAt(t, instantAt(dateOffset(expiry, -5)));
+  const page = await pageAt(t, instantAt(dateOffset(expiry, -5)), 390, { videoOnly: true });
   const target = await page.evaluate(() => {
     const video = requiredLearningTasks().find(task => task.projectId === 'studio-course' && task.activity === 'video');
     for (const task of requiredLearningTasks().filter(task => task.id !== video.id)) state.entries[task.id] = createEntry(true, freshTimestamp());
@@ -812,7 +827,7 @@ test('a completed video shows its saved stop read-only until edited, then preser
 });
 
 test('a completed practice keeps every step visible while a later edit accumulates time without removing completion', { timeout: 30_000 }, async t => {
-  const page = await pageAt(t, instantAt(planData.weeks[0].start));
+  const page = await practicePageAt(t, instantAt(planData.weeks[0].start));
   const target = await page.evaluate(() => {
     const task = allTasks.find(item => item.track === 'ydy' && item.activity === 'practice' && item.steps?.length >= 2);
     state.entries[task.id] = createEntry(true, freshTimestamp(), undefined,
@@ -855,11 +870,12 @@ test('a completed practice keeps every step visible while a later edit accumulat
   assert.deepEqual(await page.locator('#taskDialog .progress-readonly-steps li > span:last-child').allTextContents(), target.steps, 'Task steps remain available even without a partial record');
 });
 
-test('after the plan ends, old lessons appear as dated backlog instead of today assignments', { timeout: 30_000 }, async t => {
-  const afterPlan = new Date(Date.parse(`${planData.weeks.at(-1).end}T04:00:00Z`) + 86400000).toISOString();
+test('on a free Sunday after the plan ends, old lessons appear as dated backlog instead of today assignments', { timeout: 30_000 }, async t => {
+  const afterPlan = instantAt(dateOffset(planData.weeks.at(-1).end, 7));
   const page = await pageAt(t, afterPlan);
   assert.equal(await page.locator('#todayBox [data-task-id]').count(), 0);
   assert.match(await page.locator('#todayBox .focus-title').textContent(), /今天没有固定任务/);
+  await page.locator('#continue-track-ls').click();
   assert.equal(await page.locator('#continueBox .continue-timing').textContent(), '待补');
   assert.ok((await page.locator('#continueBox .continue-meta').textContent()).includes(await page.evaluate(date => formatDate(date, true), planData.weeks[0].start)));
 });

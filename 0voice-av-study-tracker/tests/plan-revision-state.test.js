@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { test } = require('node:test');
+const { withPractice } = require('./practice-fixture');
 
 const root = path.resolve(__dirname, '..');
 const source = fs.readFileSync(path.join(root, 'tracker-ui.js'), 'utf8').replace(/\ninit\(\);\s*$/, '\n');
@@ -162,8 +163,98 @@ function shippedData() {
   return JSON.parse(html.match(/const DATA\s*=\s*(\{[\s\S]*?\})\s*;\s*<\/script>/)[1]);
 }
 
-test('shipped rewritten modules retain full historical evidence without inheriting any old completion or worked minutes', () => {
+const zeroVoiceSessions = 23 + 84;
+// Cloud and Studio video sessions remain required alongside source and V1 work.
+// Yibo is confirmed at project level and keeps its six individual records.
+const requiredLearningCount = zeroVoiceSessions + 9 + 12 + 50 + 60;
+
+test('importing the former practice plan retains actual lesson stops and archives completed exercises', async () => {
   const shipped = shippedData();
+  const video = 'ydy5h-v1-w01-yibo';
+  const practice = 'edoyun-module-v1-yibo-environment-ipc';
+  const entries = {
+    [video]: entry(false, stamp, { progress: { kind: 'video', segmentIndex: 0, positionSecond: 37 } }),
+    [practice]: entry(true, later, { progress: { kind: 'practice', workedMinutes: 91, note: '旧练习记录' } })
+  };
+  const previous = harness({ entries }, withPractice(shipped));
+  previous.run('exportData()');
+  const backup = previous.downloads.at(-1);
+  assert.deepEqual(backup.entries[practice], entries[practice]);
+  const current = harness(undefined, shipped);
+  await current.run(`importData({ text: async () => ${JSON.stringify(JSON.stringify(backup))} })`);
+  assert.equal(current.run(`taskById.has('${practice}')`), false);
+  assert.equal(current.run(`taskDone('${video}')`), false);
+  assert.deepEqual(current.json(`taskProgress('${video}')`), entries[video].progress);
+  current.run('exportData()');
+  const reexport = current.downloads.at(-1);
+  assert.equal(Object.hasOwn(reexport.entries, practice), false);
+  assert.deepEqual(reexport.archivedEntries[practice], entries[practice]);
+  assert.equal(reexport.entries[video].done, false);
+  assert.deepEqual(reexport.entries[video].progress, entries[video].progress);
+});
+
+test('the first new session resumes across three old cards without reviving a canceled interval or losing a note', async () => {
+  const shipped = shippedData();
+  const sessions = shipped.weeks.flatMap(week => week.tasks).filter(task => task.track === 'ls');
+  const first = sessions.find(task => task.studyDay === 1);
+  const retained = sessions.filter(task => task.date < first.date);
+  assert.equal(retained.length, 23);
+  const records = {
+    ...Object.fromEntries(retained.map(task => [task.id, entry()])),
+    'ls-server-v1-020-da31ee34': entry(true, later),
+    'ls-server-v1-024-764c88ec': entry(true, later),
+    'ls-module-v2-020-7e56e874': entry(),
+    'ls-module-v2-033-371a8ca3': entry(false, stamp, {
+      progress: { kind: 'video', segmentIndex: 1, positionSecond: 741, note: '搭建 RTMP 服务' }
+    }),
+    'ls-module-v2-038-3c45c6b1': entry()
+  };
+  const h = harness({ entries: records }, shipped);
+  assert.equal(h.run("learningRecommendation('ls').next.id"), first.id);
+  const id = JSON.stringify(first.id);
+  const progress = h.json(`taskProgress(${id})`);
+  assert.equal(progress.segmentIndex, 1);
+  assert.equal(progress.positionSecond, 741, 'A newer plan stop masks older completion even with an older timestamp');
+  assert.match(progress.note, /搭建 RTMP 服务/);
+  h.run("state.entries['ls-module-v2-033-371a8ca3'].done = true");
+  assert.equal(h.run(`taskDone(${id})`), true, 'The 66 tail, 122 prefix and 124 continuation now all have completed coverage');
+  h.run("state.entries['ls-module-v2-038-3c45c6b1'].done = false");
+  assert.equal(h.run(`taskDone(${id})`), false);
+  assert.equal(h.run(`taskProgress(${id}).segmentIndex`), 2);
+  assert.equal(h.run(`taskProgress(${id}).positionSecond`), 1295, 'Resume 124 at 21:35, not at the old completion');
+  h.run("state.entries['ls-module-v2-038-3c45c6b1'].done = true");
+  h.run(`changeTask(${id}, false); exportData()`);
+  const backup = h.downloads.at(-1);
+  assert.equal(backup.entries[first.id].done, false);
+  assert.equal(backup.archivedEntries['ls-module-v2-033-371a8ca3'].progress.note, '搭建 RTMP 服务');
+  const restored = harness(undefined, shipped);
+  await restored.run(`importData({ text: async () => ${JSON.stringify(JSON.stringify(backup))} })`);
+  assert.equal(restored.run("learningRecommendation('ls').next.id"), first.id);
+  assert.equal(restored.run(`taskDone(${id})`), false);
+  assert.equal(restored.run("state.entries['ls-module-v2-038-3c45c6b1'].done"), true);
+});
+
+test('inherited SDP video completion carries the end stop but not the added day 78 review', () => {
+  const shipped = shippedData();
+  const sessions = shipped.weeks.flatMap(week => week.tasks).filter(task => task.track === 'ls');
+  const day = n => JSON.stringify(sessions.find(task => task.studyDay === n).id);
+  const oldVideo = 'ls-module-v2-116-4396b06c';
+  const records = { 'ls-module-v2-115-0cec3023': entry(), [oldVideo]: entry() };
+  const h = harness({ entries: records }, shipped);
+  assert.equal(h.run(`taskDone(${day(77)})`), true, 'The preceding video-only day still inherits the same old check-in');
+  assert.equal(h.run(`taskDone(${day(78)})`), false, 'Watching an earlier cut of this lesson did not include the review');
+  assert.equal(h.run(`taskProgress(${day(78)}).positionSecond`), 7508);
+  assert.equal(h.run(`taskProgress(${day(79)}).positionSecond`), 255, 'The WHIP prefix in the same old card is still covered');
+  assert.deepEqual(h.json('state.entries'), records);
+  h.run(`changeTask(${day(78)}, true)`);
+  assert.equal(h.run(`taskDone(${day(78)})`), true);
+  h.run(`changeTask(${day(78)}, false)`);
+  assert.equal(h.run(`taskDone(${day(78)})`), false);
+  assert.deepEqual(h.json(`state.entries['${oldVideo}']`), records[oldVideo]);
+});
+
+test('archived rewritten modules retain full historical evidence without inheriting any old completion or worked minutes', () => {
+  const shipped = withPractice(shippedData());
   const all = shipped.weeks.flatMap(week => week.tasks);
   const rewritten = all.filter(task => task.historicalTaskIds?.length);
   const historySources = [...shipped.legacyPracticeTasks, ...shipped.legacyReferenceTasks];
@@ -276,8 +367,9 @@ test('old project acceptance remains visible history and cannot approve the rede
   for (const goal of goals) {
     assert.ok(goal.reviewKey && goal.reviewKey !== `milestone:${goal.id}`);
     assert.equal(h.run(`milestoneReview(DATA.milestones.find(goal => goal.id === ${JSON.stringify(goal.id)}))`), null);
-    const history = h.run(`historicalMilestoneReviewsMarkup(DATA.milestones.find(goal => goal.id === ${JSON.stringify(goal.id)}))`);
-    assert.ok(history.includes('仅作历史参考'));
+    const history = h.run(`projectRecordsMarkup(DATA.milestones.find(goal => goal.id === ${JSON.stringify(goal.id)}))`);
+    assert.ok(history.includes('已有成果记录'));
+    assert.doesNotMatch(history, /<button|<input|<textarea/);
     assert.ok(goal.historicalReviewKeys?.length);
     for (const key of goal.historicalReviewKeys) assert.ok(history.includes(oldReviews[key].evidence));
   }
@@ -291,7 +383,7 @@ test('old project acceptance remains visible history and cannot approve the rede
     assert.notEqual(restored.run(`milestoneReview(DATA.milestones.find(goal => goal.id === ${JSON.stringify(goal.id)}))?.done`), true);
 });
 
-test('original course completion directly unlocks career preparation while retired polishing remains unfinished history', () => {
+test('required learning completion directly unlocks career preparation while retired polishing remains unfinished history', () => {
   const shipped = shippedData();
   const retired = shipped.legacyReferenceTasks.filter(task => task.id.startsWith('studio-portfolio-v1-')
     || task.id === 'studio-functional-v1-optional-remediation');
@@ -302,14 +394,14 @@ test('original course completion directly unlocks career preparation while retir
       progress: { kind: 'practice', workedMinutes: 20 + index, completedSteps: [0], note: `取消的打磨记录 ${index + 1}` }
     })]));
   const h = harness({ entries: records }, shipped);
-  assert.equal(h.run('requiredLearningTasks().length'), 184);
+  assert.equal(h.run('requiredLearningTasks().length'), requiredLearningCount);
   assert.equal(h.run('allLearningComplete()'), false);
   assert.equal(h.run("learningRecommendation('review').blockedByLearning"), true);
   h.run(`for (const task of requiredLearningTasks()) state.entries[task.id] = ${JSON.stringify(entry())}`);
   assert.equal(h.run('allLearningComplete()'), true);
   assert.equal(h.run("learningRecommendation('review').blockedByLearning"), false);
   const firstCareer = shipped.weeks.flatMap(week => week.tasks).find(task => task.track === 'review');
-  assert.equal(h.run("learningRecommendation('review', '2027-05-24').next.id"), firstCareer.id);
+  assert.equal(h.run("learningRecommendation('review', DATA.careerWorkflow.preparationStartDate).next.id"), firstCareer.id);
   assert.deepEqual(h.json(`unfinishedPrerequisites(taskById.get(${JSON.stringify(firstCareer.id)})).map(task => task.id)`), []);
   assert.equal(h.run('applicationReadiness().ready'), false, 'Applications still require actual resume and project materials');
   h.run(`for (const id of DATA.applicationMilestone.readinessTaskIds) state.entries[id] = ${JSON.stringify(entry())}`);
@@ -339,11 +431,11 @@ test('old self-written resume records and advance technical check-ins cannot sta
   }
   h.run(`for (const id of DATA.careerWorkflow.interviewTaskIds) state.entries[id] = ${JSON.stringify(entry())}`);
   assert.equal(h.run('applicationReadiness().ready'), false);
-  assert.equal(h.run("learningRecommendation('review', '2027-05-24').next.id"), workflow.preparationTaskIds[0],
+  assert.equal(h.run("learningRecommendation('review', DATA.careerWorkflow.preparationStartDate).next.id"), workflow.preparationTaskIds[0],
     'Advance technical check-ins cannot skip the new material-preparation stage');
   h.run(`for (const id of DATA.careerWorkflow.preparationTaskIds) state.entries[id] = ${JSON.stringify(entry())}`);
   assert.equal(h.run('applicationReadiness().ready'), false);
-  assert.equal(h.run("learningRecommendation('review', '2027-05-24').next.id"), workflow.teacherTaskId,
+  assert.equal(h.run("learningRecommendation('review', DATA.careerWorkflow.preparationStartDate).next.id"), workflow.teacherTaskId,
     'Finished material preparation still waits for actual teacher confirmation');
   h.run(`state.entries[DATA.careerWorkflow.teacherTaskId] = ${JSON.stringify(entry())}`);
   assert.equal(h.run('applicationReadiness().ready'), true);
@@ -358,7 +450,7 @@ test('teacher confirmation still requires the newly added remote-control materia
   const shipped = shippedData(), h = harness(undefined, shipped);
   const remote = 'career-materials-v2-remote';
   assert.equal(shipped.careerWorkflow.preparationTaskIds[0], remote);
-  assert.equal(h.run('requiredLearningTasks().length'), 184);
+  assert.equal(h.run('requiredLearningTasks().length'), requiredLearningCount);
   h.run(`for (const task of requiredLearningTasks()) state.entries[task.id] = ${JSON.stringify(entry())}`);
   h.run(`for (const id of [...DATA.careerWorkflow.preparationTaskIds, DATA.careerWorkflow.teacherTaskId,
       ...DATA.careerWorkflow.interviewTaskIds].filter(id => id !== ${JSON.stringify(remote)}))
@@ -366,7 +458,7 @@ test('teacher confirmation still requires the newly added remote-control materia
   assert.equal(h.run('allLearningComplete()'), true, 'A completed remote project creates no new course prerequisite');
   assert.equal(h.run('applicationReadiness().ready'), false);
   assert.equal(h.run('careerWorkflowState().teacherConfirmed'), false);
-  assert.equal(h.run("learningRecommendation('review', '2027-05-24').next.id"), remote,
+  assert.equal(h.run("learningRecommendation('review', DATA.careerWorkflow.preparationStartDate).next.id"), remote,
     'Later records cannot skip the missing remote-control material');
   h.run(`state.entries[${JSON.stringify(remote)}] = ${JSON.stringify(entry())}`);
   assert.equal(h.run('careerWorkflowState().teacherConfirmed'), true);
@@ -405,8 +497,8 @@ test('old forty-minute material completions remain readable history without comp
   assert.equal(h.run(`practiceRemainingMinutes(taskById.get(${JSON.stringify(remote)}))`), 120);
   assert.equal(h.run(`taskDone(${JSON.stringify(remote)})`), false, 'One daily session does not complete the four-session module');
   const yibo = shipped.careerWorkflow.projectPreparationTaskIds[1];
-  assert.equal(h.run(`scheduledTasksForDate('2027-05-28').find(task => task.id === ${JSON.stringify(yibo)}).id`), yibo);
-  assert.equal(h.run(`scheduledTasksForDate('2027-05-31').find(task => task.id === ${JSON.stringify(yibo)}).id`), yibo);
+  assert.equal(h.run(`scheduledTasksForDate(dateAt(DATA.careerWorkflow.preparationStartDate, 4)).find(task => task.id === ${JSON.stringify(yibo)}).id`), yibo);
+  assert.equal(h.run(`scheduledTasksForDate(dateAt(DATA.careerWorkflow.preparationStartDate, 7)).find(task => task.id === ${JSON.stringify(yibo)}).id`), yibo);
   for (const [id, record] of Object.entries(records)) assert.deepEqual(h.json(`state.entries[${JSON.stringify(id)}]`), record);
 });
 
@@ -420,13 +512,13 @@ test('removed FFmpeg 4.2 lessons become exact historical records and never compl
       new Date(Date.parse(stamp) + index * 60_000).toISOString(), { evidence: `https://example.test/ffmpeg42/${index}`,
         progress: { kind: 'video', segmentIndex: 0, positionSecond: 73 + index, note: `原4.2观看记录 ${index + 1}` } })]));
     const h = harness({ entries: records }, shipped);
-    assert.equal(h.run('requiredLearningTasks().length'), 184);
-    assert.equal(h.run("learningRecommendation('ls').tasks.length"), 122);
+    assert.equal(h.run('requiredLearningTasks().length'), requiredLearningCount);
+    assert.equal(h.run("learningRecommendation('ls').tasks.length"), zeroVoiceSessions);
     for (const id of ids) {
       assert.equal(h.run(`taskById.has(${JSON.stringify(id)})`), false);
       assert.equal(h.run(`scheduledTasksForDate(${JSON.stringify(id === ids[0] ? '2026-10-28' : '2026-10-29')}).some(task => task.id === ${JSON.stringify(id)})`), false);
     }
-    assert.equal(h.run('scheduledTasksForWeek(4).filter(task => task.track === "ls").length'), 5);
+    assert.equal(h.run('scheduledTasksForWeek(4).filter(task => task.track === "ls").length'), 4);
     assert.equal(h.run(`taskDone(${JSON.stringify(currentId)})`), false, 'Old-version completion is never completion of the newer lesson');
     assert.equal(h.run(`taskProgress(${JSON.stringify(currentId)})`), null, 'Old notes and stop positions do not become current progress');
     const history = h.json(`legacyTaskRecords(${JSON.stringify(currentId)})`);
@@ -435,7 +527,7 @@ test('removed FFmpeg 4.2 lessons become exact historical records and never compl
       assert.equal(source.referenceOnly, true);
       assert.deepEqual(source.record, records[source.task.id]);
     }
-    assert.equal(h.run("milestoneTasks(DATA.milestones.find(goal => goal.id === 'courses')).length"), 122);
+    assert.equal(h.run("milestoneTasks(DATA.milestones.find(goal => goal.id === 'courses')).length"), zeroVoiceSessions);
     h.run(`for (const task of requiredLearningTasks().filter(task => task.id !== ${JSON.stringify(currentId)})) state.entries[task.id] = ${JSON.stringify(entry())}`);
     assert.equal(h.run('allLearningComplete()'), false, 'The newer lesson remains a real requirement even if old lessons were completed');
     assert.equal(h.run("learningRecommendation('review').blockedByLearning"), true);
@@ -484,7 +576,7 @@ test('old-version-only and snapshot-only imports preserve timestamps without der
 });
 
 test('a history-only import preserves an existing new-module completion instead of treating related old references as a full restore', async () => {
-  const shipped = shippedData();
+  const shipped = withPractice(shippedData());
   const task = shipped.weeks.flatMap(week => week.tasks).find(item => item.historicalTaskIds?.length && item.track === 'ydy');
   assert.ok(task);
   const current = entry(true, later, { evidence: 'https://example.test/new-module-proof',

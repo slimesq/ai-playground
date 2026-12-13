@@ -10,6 +10,7 @@ const path = require('node:path');
 const { before, after, test } = require('node:test');
 const { setTimeout: delay } = require('node:timers/promises');
 const { chromium } = require('playwright');
+const { useVideoOnlyFixture } = require('./practice-page');
 
 const PROJECT_DIR = path.resolve(__dirname, '..');
 const STORE_KEY = 'av_study_tracker_regenerated_v2';
@@ -87,7 +88,7 @@ async function settled(page) {
   await page.waitForFunction(() => !activeSyncPromise && !syncState.busy);
 }
 
-async function fixture(t, { seed = {}, auth = false, mobile = false } = {}) {
+async function fixture(t, { seed = {}, auth = false, mobile = false, videoOnly = false } = {}) {
   const context = await browser.newContext({
     viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 900 },
     timezoneId: 'Asia/Shanghai'
@@ -136,6 +137,7 @@ async function fixture(t, { seed = {}, auth = false, mobile = false } = {}) {
     if (blocked) { blocked.started(); await blocked.gate; }
     await route.fulfill({ json: response });
   });
+  if (videoOnly) await useVideoOnlyFixture(page);
   await page.goto(baseURL);
   await page.waitForFunction(() => syncState.reachable !== null);
   if (!auth) {
@@ -348,7 +350,7 @@ test('milestone completion follows every required task, advances the next projec
   assert.equal(await f.page.locator('#parallelMilestones article.goal-card').count(), parallel.length);
   await f.page.clock.setFixedTime(new Date('2030-01-01T04:00:00Z'));
   await f.page.evaluate(() => render());
-  assert.deepEqual(await f.page.locator('#milestones .goal-status').allTextContents(), Array(projects.length).fill('待补'));
+  assert.deepEqual(await f.page.locator('#milestones .goal-status').allTextContents(), ['已完成', '待补', '待补']);
   assert.deepEqual(await f.page.locator('#parallelMilestones .goal-status').allTextContents(), Array(parallel.length).fill('未开始'));
   for (const goal of goals) {
     const meter = f.page.locator(`[data-milestone-id="${goal.id}"] .goal-meter`);
@@ -361,23 +363,24 @@ test('milestone completion follows every required task, advances the next projec
   await settled(f.page);
   assert.equal(await f.page.locator('[data-milestone-id="courses"] .goal-status').textContent(), '进行中');
   assert.equal(await f.page.locator('[data-milestone-id="courses"] .goal-meter').getAttribute('aria-valuenow'), '1');
-  assert.deepEqual(await f.page.locator('#milestones .goal-status').allTextContents(), Array(projects.length).fill('待补'));
+  assert.deepEqual(await f.page.locator('#milestones .goal-status').allTextContents(), ['已完成', '待补', '待补']);
   for (const other of parallel.filter(goal => goal.id !== courses.id)) {
     assert.equal(await f.page.locator(`[data-milestone-id="${other.id}"] .goal-status`).textContent(), '未开始');
   }
 
-  const project = projects[0];
+  const project = projects[1];
+  assert.equal(project.id, 'yunzhujiao');
   const card = f.page.locator(`[data-milestone-id="${project.id}"]`);
   await f.page.evaluate(id => changeTask(id, true, false), project.taskIds[0]);
   await settled(f.page);
   assert.equal(await card.locator('.goal-status').textContent(), '待补');
   assert.equal(await card.locator('.goal-meter').getAttribute('aria-valuenow'), '1');
-  for (const other of projects.slice(1)) {
+  for (const other of projects.slice(2)) {
     assert.equal(await f.page.locator(`[data-milestone-id="${other.id}"] .goal-status`).textContent(), '待补');
   }
   await f.page.evaluate(ids => { for (const id of ids) changeTask(id, true, false); }, project.taskIds.slice(1, -1));
   await settled(f.page);
-  assert.equal(await card.locator('.goal-status').textContent(), '待补', 'The final original self-test remains a real completion requirement');
+  assert.equal(await card.locator('.goal-status').textContent(), '待补', 'The final Cloud video is required');
   assert.equal(await card.locator('.goal-meter').getAttribute('aria-valuenow'), String(project.taskIds.length - 1));
   await f.page.evaluate(id => changeTask(id, true, false), project.taskIds.at(-1));
   await settled(f.page);
@@ -387,19 +390,19 @@ test('milestone completion follows every required task, advances the next projec
   assert.equal(await f.page.locator('[data-milestone-review]').count(), 0, 'Project completion has no second acceptance action');
   assert.equal(await f.page.evaluate(id => Object.hasOwn(state.entries, milestoneReviewKey(id)), project.id), false,
     'Automatic completion cannot create a separate historical review record');
-  assert.equal(await f.page.locator('#milestoneSummary .roadmap-completed strong').textContent(), `1 / ${projects.length} 个已完成`);
-  assert.equal(await f.page.locator('#milestones .goal-card.is-next').getAttribute('data-milestone-id'), projects[1].id);
+  assert.equal(await f.page.locator('#milestoneSummary .roadmap-completed strong').textContent(), `2 / ${projects.length} 个已完成`);
+  assert.equal(await f.page.locator('#milestones .goal-card.is-next').getAttribute('data-milestone-id'), projects[2].id);
   assert.equal(await f.page.locator('.application-status').textContent(), '先完成全部必修学习');
   await f.page.locator(`#milestone-next-${project.id}`).click();
-  assert.equal(await f.page.evaluate(() => detailTaskId), project.taskIds.at(-1), 'A checked project opens its final acceptance task');
+  assert.equal(await f.page.evaluate(() => detailTaskId), project.taskIds.at(-1), 'A checked project opens its final task');
   await f.page.locator('#detailToggleBtn').click();
   await settled(f.page);
-  assert.equal(await card.locator('.goal-status').textContent(), '待补', 'Cancelling the final self-test immediately reopens the project');
-  assert.equal(await f.page.locator('#milestoneSummary .roadmap-completed strong').textContent(), `0 / ${projects.length} 个已完成`);
+  assert.equal(await card.locator('.goal-status').textContent(), '待补', 'Cancelling the final video immediately reopens the project');
+  assert.equal(await f.page.locator('#milestoneSummary .roadmap-completed strong').textContent(), `1 / ${projects.length} 个已完成`);
   await f.page.locator('#taskDialog .toast-action').click();
   await settled(f.page);
   assert.equal(await card.locator('.goal-status').textContent(), '已完成', 'Undo restores completion from the original task record');
-  assert.equal(await f.page.locator('#milestoneSummary .roadmap-completed strong').textContent(), `1 / ${projects.length} 个已完成`);
+  assert.equal(await f.page.locator('#milestoneSummary .roadmap-completed strong').textContent(), `2 / ${projects.length} 个已完成`);
   await f.page.locator('#detailToggleBtn').click();
   await settled(f.page);
   await f.page.keyboard.press('Escape');
@@ -412,7 +415,7 @@ test('milestone completion follows every required task, advances the next projec
 
 test('milestone actions open the next unfinished task and clear stale planner filters', { timeout: 45_000 }, async t => {
   const f = await fixture(t, { mobile: true });
-  const targets = await f.page.evaluate(() => DATA.milestones.map(milestone => {
+  const targets = await f.page.evaluate(() => DATA.milestones.filter(goal => !goal.confirmedAt).map(milestone => {
     const [first, next] = milestoneTasks(milestone);
     return {
       milestoneId: milestone.id,
@@ -456,7 +459,7 @@ test('courses and career share weekly day cards while career keeps its short mat
     required: requiredTasks().length,
     zeroVoiceSources: DATA.courseCatalog.length,
     zeroVoiceSessions: allTasks.filter(task => task.track === 'ls').length
-  })), { weeks: 36, tasks: 208, required: 207, zeroVoiceSources: 117, zeroVoiceSessions: 122 });
+  })), { weeks: 37, tasks: 267, required: 267, zeroVoiceSources: 98, zeroVoiceSessions: 107 });
   const careerPhase = await f.page.evaluate(() => planPhases.find(phase => phase.id === 'career'));
   assert.equal(await f.page.locator('#phase-projects').count(), 0);
   assert.equal(await f.page.locator('#progress-phase-projects').count(), 0);
@@ -467,14 +470,14 @@ test('courses and career share weekly day cards while career keeps its short mat
 
   assert.equal(await courses.getAttribute('aria-pressed'), 'true');
   assert.equal(await career.getAttribute('aria-pressed'), 'false');
-  assert.match(await courses.textContent(), /33\s*周/);
-  assert.match(await f.page.locator('#planPhaseCaption').textContent(), /2026年10月5日.*2027年5月23日/);
-  assert.deepEqual(await optionWeeks(), Array.from({ length: 33 }, (_, index) => index + 1));
-  assert.deepEqual(await listedWeeks(), Array.from({ length: 33 }, (_, index) => index + 1));
+  assert.match(await courses.textContent(), /34\s*周/);
+  assert.match(await f.page.locator('#planPhaseCaption').textContent(), /2026年10月5日.*2027年5月30日/);
+  assert.deepEqual(await optionWeeks(), Array.from({ length: 34 }, (_, index) => index + 1));
+  assert.deepEqual(await listedWeeks(), Array.from({ length: 34 }, (_, index) => index + 1));
   assert.equal(await f.page.locator('#weekTitle').textContent(), '第 1 周');
   assert.equal(await f.page.locator('#weekPrevBtn').isDisabled(), true);
-  await f.page.locator('#weekSelect').selectOption('33');
-  assert.equal(await f.page.locator('#weekNextBtn').isDisabled(), true, 'Course next must stop at week 33');
+  await f.page.locator('#weekSelect').selectOption('34');
+  assert.equal(await f.page.locator('#weekNextBtn').isDisabled(), true, 'Course next must stop at week 34');
 
   await career.click();
   assert.equal(await courses.getAttribute('aria-pressed'), 'false');
@@ -487,8 +490,8 @@ test('courses and career share weekly day cards while career keeps its short mat
   assert.deepEqual(await optionWeeks(), Array.from({ length: careerPhase.endWeek - careerPhase.startWeek + 1 }, (_, index) => index + careerPhase.startWeek));
   assert.deepEqual(await listedWeeks(), Array.from({ length: careerPhase.endWeek - careerPhase.startWeek + 1 }, (_, index) => index + careerPhase.startWeek));
   assert.equal(await f.page.locator('#weekTitle').textContent(), '材料第 1 周');
-  assert.equal(await f.page.locator('#weekTopic').textContent(), await f.page.evaluate(() => selectedWeekData().range));
-  for (const selector of ['.planner-topbar', '.week-navigation', '#weekTopic', '#weekMeta', '#allWeeksDetails']) {
+  assert.ok((await f.page.locator('#weekSelect option:checked').textContent()).includes(await f.page.evaluate(() => selectedWeekData().range)));
+  for (const selector of ['.planner-topbar', '.week-navigation', '#weekMeta', '#allWeeksDetails']) {
     assert.equal(await f.page.locator(selector).isVisible(), true, `${selector} matches course navigation`);
   }
   assert.equal(await f.page.locator('#planPhaseCaption').isVisible(), false);
@@ -504,7 +507,7 @@ test('courses and career share weekly day cards while career keeps its short mat
   assert.deepEqual(await materials.evaluateAll(cards => cards.map(card => card.dataset.taskId)), await expectedSessions());
   await courses.click();
   assert.equal(await f.page.locator('.week-navigation').isVisible(), true);
-  assert.equal(await f.page.locator('#weekSelect').inputValue(), '33', 'Course navigation retains its own reading position');
+  assert.equal(await f.page.locator('#weekSelect').inputValue(), '34', 'Course navigation retains its own reading position');
   assert.equal(await f.page.locator('#weekTasks [data-career-board]').count(), 0);
 });
 
@@ -518,7 +521,7 @@ test('a saved week from before phase preferences defaults to the first course we
   assert.equal(await f.page.locator('#planPhaseSwitch button[data-phase="courses"]').getAttribute('aria-pressed'), 'true');
   assert.equal(await f.page.locator('#weekSelect').inputValue(), '1');
   assert.equal(await f.page.locator('#weekTitle').textContent(), '第 1 周');
-  assert.equal(await f.page.locator('#weekSelect option').count(), 33);
+  assert.equal(await f.page.locator('#weekSelect option').count(), 34);
 });
 
 test('global search switches to the result phase while keeping the result week visible', { timeout: 30_000 }, async t => {
@@ -526,19 +529,19 @@ test('global search switches to the result phase while keeping the result week v
   await planner(f.page);
   const dates = await f.page.evaluate(() => ({
     course: DATA.weeks[0].tasks[0].date,
-    project: DATA.weeks[33].tasks[0].date
+    project: DATA.weeks[34].tasks[0].date
   }));
   await f.page.locator('#taskSearch').fill(dates.project);
-  const projectGroup = f.page.locator('#weekTasks .search-week-group[data-result-week="34"]');
+  const projectGroup = f.page.locator('#weekTasks .search-week-group[data-result-week="35"]');
   assert.equal(await projectGroup.isVisible(), true, 'Search spans the other plan phase');
   const projectHeading = await projectGroup.locator('.search-week-heading').textContent();
   assert.match(projectHeading, /求职材料与面试/);
   assert.match(projectHeading, /材料第 1 周/);
-  const projectTopics = await f.page.evaluate(() => weekTopics(DATA.weeks[33]));
+  const projectTopics = await f.page.evaluate(() => weekTopics(DATA.weeks[34]));
   for (const topic of projectTopics) assert.ok(projectHeading.includes(topic.title), `Search group omits ${topic.title}`);
-  await projectGroup.locator('[data-search-week="34"]').click();
+  await projectGroup.locator('[data-search-week="35"]').click();
   assert.equal(await f.page.locator('#planPhaseSwitch button[data-phase="career"]').getAttribute('aria-pressed'), 'true');
-  assert.equal(await f.page.locator('#weekSelect').inputValue(), '34');
+  assert.equal(await f.page.locator('#weekSelect').inputValue(), '35');
   assert.equal(await f.page.locator('#weekTitle').textContent(), '材料第 1 周');
   assert.equal(await f.page.locator('#taskSearch').inputValue(), '');
 
@@ -629,12 +632,16 @@ test('global search filters all weeks without changing the selected week and sup
   for (const step of materialSteps) assert.ok((await f.page.locator('#taskDialogBody').textContent()).includes(step));
   await f.page.locator('#closeTaskBtn').click();
   await f.page.locator('#phase-courses').click();
-  await f.page.locator('#weekSelect').selectOption('32');
+  await f.page.locator('#weekSelect').selectOption('7');
   await f.page.locator('#trackFilter').selectOption('ydy');
-  const weekdayProject = await f.page.evaluate(() => scheduledTasksForWeek(selectedWeekData()).find(task => task.track === 'ydy' && task.day === '周二'));
-  assert.ok(weekdayProject, 'Project development starts on weekdays after the last Zero Voice session');
-  assert.match(await f.page.locator(`#day-${weekdayProject.date} [data-task-id="${weekdayProject.id}"] .duration-chip`).textContent(), /本次 40 分钟.*模块预计总/);
+  assert.equal(await f.page.locator('#weekTasks .task-card').count(), 0);
+  assert.match(await f.page.locator('#weekTasks').innerText(), /没有匹配的任务/);
+  await f.page.locator('#taskSearch').fill('易道云视频');
+  const videos = await f.page.evaluate(() => allTasks.filter(task => task.track === 'ydy' && task.activity === 'video').map(task => task.id));
+  assert.equal(videos.length, 30);
+  assert.deepEqual(await f.page.locator('#weekTasks .task-card').evaluateAll(cards => cards.map(card => card.dataset.taskId)), videos);
   assert.equal(await f.page.locator('#weekTasks .task-card .track.review').count(), 0, 'Project filtering excludes interview work');
+  await f.page.locator('#taskSearch').fill('');
   await f.page.locator('#phase-courses').click();
   await f.page.locator('#weekSelect').selectOption('7');
   await f.page.locator('#trackFilter').selectOption('ls');
@@ -693,7 +700,7 @@ test('global search filters all weeks without changing the selected week and sup
   assert.equal(await f.page.locator('#weekTasks .task-card').count(), lastCourseWeek.tasks.length + lastCourseWeek.onDemand);
   assert.equal(await f.page.locator(`#weekTasks [data-task-id="${lastCourseId}"]`).isVisible(), true);
 
-  const transitionCases = await f.page.evaluate(() => [[DATA.planRhythm.zeroVoiceCompletionDate, 'ls'], [DATA.planRhythm.weekdayTransitionDate, 'ydy'], [DATA.careerWorkflow.preparationStartDate, 'review']]);
+  const transitionCases = await f.page.evaluate(() => [[DATA.weeks[0].start, 'ls'], [DATA.weeks[10].start, 'ydy'], [DATA.careerWorkflow.preparationStartDate, 'review']]);
   for (const [date, track] of transitionCases) {
     await f.page.evaluate(track => {
       const stamp = freshTimestamp();
@@ -748,8 +755,8 @@ test('parallel week topics remain visible without polluting task search and week
       assert.ok(text.includes(topic.title), `Week ${weekNumber} planner omits ${topic.title}`);
     }
   };
-  assert.equal(await f.page.locator('#weekSelect option').count(), 33);
-  assert.equal(await f.page.locator('.week-chip').count(), 33);
+  assert.equal(await f.page.locator('#weekSelect option').count(), 34);
+  assert.equal(await f.page.locator('.week-chip').count(), 34);
   for (const week of weeks) {
     assert.ok(Array.isArray(week.topics) && week.topics.length >= 1, `Week ${week.week} needs its actual source topics`);
     assert.ok(week.topics.every(topic => topic.track && topic.label && topic.title), `Week ${week.week} topics need source labels and titles`);
@@ -758,18 +765,19 @@ test('parallel week topics remain visible without polluting task search and week
   assert.deepEqual(new Set(weeks[0].topics.map(topic => topic.track)), new Set(['ls', 'ydy']), 'The first week exposes both course lines');
   const lastZeroVoiceWeek = await f.page.evaluate(() => Math.max(...allTasks.filter(task => task.track === 'ls').map(task => task.week)));
   assert.deepEqual(new Set(weeks[lastZeroVoiceWeek - 1].topics.map(topic => topic.track)), new Set(['ls', 'ydy']), 'The last Zero Voice week still includes both learning sources');
-  for (const week of weeks.slice(lastZeroVoiceWeek, 33)) {
-    assert.deepEqual(new Set(week.topics.map(topic => topic.track)), new Set(['ydy']),
-      `Week ${week.week} continues original project work without inventing further Zero Voice or early interview assignments`);
+  assert.equal(lastZeroVoiceWeek, 34);
+  for (const week of weeks.slice(10, lastZeroVoiceWeek)) {
+    assert.deepEqual(new Set(week.topics.map(topic => topic.track)), new Set(['ls', 'ydy']),
+      `Week ${week.week} keeps both study sources and no early interviews`);
   }
-  assert.deepEqual(new Set(weeks[33].topics.map(topic => topic.track)), new Set(['review']), 'Career follows the original course work directly');
-  for (const week of weeks.slice(0, 33)) {
+  assert.deepEqual(new Set(weeks[34].topics.map(topic => topic.track)), new Set(['review']), 'Career follows the original course work directly');
+  for (const week of weeks.slice(0, 34)) {
     const chipText = await f.page.locator(`.week-chip[data-week="${week.week}"] .week-chip-topic`).textContent();
     for (const topic of week.topics) assert.ok(chipText.includes(topic.title), `Week ${week.week} chip omits ${topic.title}`);
   }
   await visibleTopics(1);
-  await f.page.locator('#weekSelect').selectOption('33');
-  await visibleTopics(33);
+  await f.page.locator('#weekSelect').selectOption('34');
+  await visibleTopics(34);
   await f.page.locator('#weekSelect').selectOption('1');
   const overviewText = await f.page.locator('#overviewWeekCaption').textContent();
   for (const topic of weeks[0].topics) assert.ok(overviewText.includes(topic.title), `Overview omits ${topic.title}`);
@@ -839,7 +847,7 @@ test('first-week and current-week actions respect Shanghai midnight and plan bou
   assert.equal(await f.page.locator('#weekSelect').inputValue(), '1');
 
   const secondWeekStart = Date.parse(`${weeks[1].start}T00:00:00+08:00`);
-  const projectStart = Date.parse(`${weeks[33].start}T00:00:00+08:00`);
+  const projectStart = Date.parse(`${weeks[34].start}T00:00:00+08:00`);
   const crossMonthWeek = weeks.find(week => week.start.slice(0, 7) !== week.end.slice(0, 7));
   assert.ok(crossMonthWeek, 'The fixture should exercise a week that crosses a month boundary');
   for (const [instant, expectedWeek] of [
@@ -847,7 +855,7 @@ test('first-week and current-week actions respect Shanghai midnight and plan bou
     [secondWeekStart - 1, 1],
     [secondWeekStart, 2],
     [Date.parse(`${crossMonthWeek.end}T00:00:00+08:00`), crossMonthWeek.week],
-    [projectStart, 34],
+    [projectStart, 35],
     [endInstant, weeks.at(-1).week]
   ]) {
     if (await f.page.evaluate(() => selectedPhase === 'career')) await f.page.locator('#phase-courses').click();
@@ -864,7 +872,7 @@ test('first-week and current-week actions respect Shanghai midnight and plan bou
       assert.equal(await f.page.locator('#weekTasks .day-group .task-card').count(), await f.page.evaluate(() => scheduledTasksForWeek(selectedWeekData()).length));
       assert.equal(await f.page.locator('.week-navigation').isVisible(), true);
       assert.equal(await f.page.locator('#allWeeksDetails').isVisible(), true);
-      assert.equal(await f.page.locator('#weekTopic').textContent(), await f.page.evaluate(() => selectedWeekData().range));
+      assert.ok((await f.page.locator('#weekSelect option:checked').textContent()).includes(await f.page.evaluate(() => selectedWeekData().range)));
     } else {
       assert.equal(await f.page.locator('.week-chip-title').filter({ hasText: '本周' }).count(), 1);
       assert.match(await f.page.locator(`.week-chip[data-week="${expectedWeek}"] .week-chip-title`).textContent(), /本周/);
@@ -881,14 +889,14 @@ test('first-week and current-week actions respect Shanghai midnight and plan bou
   assert.equal(await f.page.locator('.week-chip-title').filter({ hasText: '本周' }).count(), 0);
   await f.page.locator('#phase-career').click();
   await f.page.locator('#jumpFirstBtn').click();
-  assert.equal(await f.page.locator('#weekSelect').inputValue(), '34');
+  assert.equal(await f.page.locator('#weekSelect').inputValue(), '35');
   assert.equal(await f.page.locator('#weekTitle').textContent(), '材料第 1 周');
   assert.equal(await f.page.locator('.week-navigation').isVisible(), true,
     'Reference-week navigation stays available while the actual career workflow remains open ended');
   assert.doesNotMatch(await f.page.locator('#weekTasks').textContent(), /学习计划已.*结束/);
 });
 
-test('Saturday reserves five full hours for videos plus independent code practice and searchable sections', { timeout: 30_000 }, async t => {
+test('Saturday reserves five hours for videos alone and preserves searchable sections', { timeout: 30_000 }, async t => {
   const f = await fixture(t, { mobile: true });
   await planner(f.page);
   const week = await f.page.evaluate(() => ({ ...DATA.weeks[0], tasks: scheduledTasksForWeek(DATA.weeks[0]) }));
@@ -900,31 +908,20 @@ test('Saturday reserves five full hours for videos plus independent code practic
     assert.equal(await f.page.locator(`#weekTasks [data-task-id="${task.id}"] .duration-chip`).textContent(), `${task.durationMinutes} 分钟`);
   }
   const saturday = week.tasks.filter(task => task.day === '周六');
-  assert.ok(saturday.length >= 2 && saturday.length <= 3);
+  assert.equal(saturday.length, 1);
   const videoMinutes = saturday.filter(task => task.activity === 'video').reduce((sum, task) => sum + task.durationMinutes, 0);
   const saturdayMinutes = saturday.reduce((sum, task) => sum + (task.sessionMinutes ?? task.durationMinutes), 0);
   assert.equal(videoMinutes, 300, 'Five hours belongs to course playback alone');
-  assert.ok(saturdayMinutes > videoMinutes, 'Code reproduction must remain additional to the five-hour video block');
+  assert.equal(saturdayMinutes, videoMinutes);
   assert.match(await f.page.locator('#weekMeta').textContent(), /易道云视频 5 小时/);
   for (const task of saturday) {
     assert.equal(task.track, 'ydy');
     assert.equal(await f.page.locator(`#weekTasks [data-task-id="${task.id}"]`).isVisible(), true);
   }
   const visibleMinutes = await f.page.locator(`#day-${saturday[0].date} .duration-chip`).allTextContents();
-  assert.ok(Math.abs(visibleMinutes.reduce((total, text) => total + displayedMinutes(text), 0) - saturdayMinutes) < 0.02, 'Visible blocks include playback and the current module session without counting its full estimate twice');
-  const practice = saturday.find(task => !task.learningSegments?.length && task.budget.practiceMinutes > 0);
-  assert.ok(practice, 'Saturday must distinguish implementation practice from course viewing');
-  const practiceCard = f.page.locator(`#day-${practice.date} [data-task-id="${practice.id}"]`);
-  assert.ok(Math.abs(displayedMinutes(await practiceCard.locator('.duration-chip').textContent()) - (practice.sessionMinutes ?? practice.durationMinutes)) < 0.01, 'The practice block displays its own duration');
-  assert.equal(await practiceCard.locator('.task-desc').textContent(), practice.steps[0], 'The card should identify the first concrete action');
-  await practiceCard.locator('.task-title').click();
-  assert.ok((await f.page.locator('#taskDialog .detail-meta').textContent()).includes((await practiceCard.locator('.duration-chip').textContent()).split('·').at(-1).trim()), 'The full module estimate remains available separately in the detail metadata');
-  assert.equal(await f.page.locator('#taskDialog .detail-budget').count(), 0, 'A single practice budget is already in the task metadata');
-  assert.equal(await f.page.locator('#taskDialog .segment-row').count(), 0, 'Hands-on practice must not be presented as a new video assignment');
-  assert.deepEqual(await f.page.locator('#taskDialog .practice-step-list label > span').allTextContents(), practice.steps);
-  assert.deepEqual(await f.page.locator('#taskDialog .detail-deliverables li').allTextContents(), practice.deliverables);
-  await f.page.keyboard.press('Escape');
-  await f.page.waitForFunction(id => document.activeElement?.closest('#weekTasks [data-task-id]')?.dataset.taskId === id, practice.id);
+  assert.ok(Math.abs(visibleMinutes.reduce((total, text) => total + displayedMinutes(text), 0) - saturdayMinutes) < 0.02, 'The Saturday total is the video duration');
+  assert.doesNotMatch(await f.page.locator('#weekTasks').innerText(), /配套练习|项目自测|按需补漏|代码复现/);
+  assert.equal(await f.page.locator('#weekTasks [data-progress-action="record-session"]').count(), 0);
 
   const task = await f.page.evaluate(() => allTasks.find(item => item.track === 'ydy'
     && item.learningSegments?.some(segment => segment.startSecond % 60 || segment.endSecond % 60)));
@@ -932,11 +929,8 @@ test('Saturday reserves five full hours for videos plus independent code practic
   await f.page.locator('#weekSelect').selectOption(String(task.week));
   const card = f.page.locator(`#weekTasks [data-task-id="${task.id}"]`);
   const cardDescription = await card.locator('.task-desc').textContent();
-  if (task.learningSegments.length === 1) {
-    assert.ok(cardDescription.includes('–'), 'A single course fragment should show its playback interval on the card');
-  } else {
-    assert.ok(cardDescription.includes(String(task.learningSegments.length)), 'The card should identify the number of course fragments');
-  }
+  assert.equal(cardDescription, task.summary);
+  assert.match(cardDescription, /第 1\/6 次 .*第 1–\d+ 节/);
   await card.locator('.task-title').click();
   const rows = f.page.locator('#taskDialog .segment-row');
   assert.equal(await rows.count(), task.learningSegments.length);
@@ -949,7 +943,12 @@ test('Saturday reserves five full hours for videos plus independent code practic
     assert.equal(await row.locator('strong').textContent(), segment.title);
     assert.equal(await row.locator('.segment-course').textContent(), `${segment.courseTitle} · ${segment.chapterTitle}`);
     assert.ok((await row.textContent()).includes(`${timestamp(segment.startSecond)} – ${timestamp(segment.endSecond)}`), 'Playback intervals retain their actual seconds');
-    assert.equal(await row.locator('.segment-source').textContent(), `原视频总时长 ${timestamp(segment.totalSeconds)}`);
+    const source = row.locator('.segment-source');
+    if (segment.startSecond || segment.endSecond < segment.totalSeconds) {
+      assert.equal(await source.textContent(), `原视频总时长 ${timestamp(segment.totalSeconds)}`);
+    } else {
+      assert.equal(await source.count(), 0, 'A complete lesson already shows its total in the interval');
+    }
   }
   assert.equal(await f.page.locator('#taskDialog .detail-budget').count(), 0, 'A single video budget is already in the task metadata');
   assert.ok((await f.page.locator('#taskDialog .detail-meta').textContent()).includes(await card.locator('.duration-chip').textContent()), 'Original video total remains available in the metadata');
@@ -976,10 +975,10 @@ test('Saturday reserves five full hours for videos plus independent code practic
   assert.equal(await card.isVisible(), true);
 });
 
-test('course playback uses each project quota without filling Studio weeks back to five hours', { timeout: 45_000 }, async t => {
-  const f = await fixture(t, { mobile: true });
+test('v4 course playback uses each project quota without filling Studio weeks back to five hours', { timeout: 45_000 }, async t => {
+  const f = await fixture(t, { mobile: true, videoOnly: true });
   await planner(f.page);
-  for (const [number, expectedSeconds] of [[6, 2639], [7, 0], [8, 0], [9, 14400], [16, 14400], [17, 12567], [18, 0], [19, 0], [20, 7200], [25, 7200], [31, 3923], [32, 0]]) {
+  for (const [number, expectedSeconds] of [[6, 2639], [7, 0], [8, 0], [9, 14400], [16, 14400], [17, 12567], [18, 0], [19, 0], [20, 7200], [25, 7200], [31, 3923], [32, 0], [33, 0]]) {
     await f.page.locator('#weekSelect').selectOption(String(number));
     const week = await f.page.evaluate(number => { const week = DATA.weeks.find(item => item.week === number);
       return { ...week, tasks: scheduledTasksForWeek(week), topics: weekTopics(week) }; }, number);
@@ -987,7 +986,7 @@ test('course playback uses each project quota without filling Studio weeks back 
     const videos = saturday.filter(task => task.activity === 'video');
     assert.equal(Math.round(videos.reduce((sum, task) => sum + task.durationMinutes * 60, 0)), expectedSeconds);
     const topic = week.topics.find(topic => topic.track === 'ydy')?.title;
-    if (topic) assert.ok((await f.page.locator('#weekTopic').textContent()).includes(topic), `Week ${number} names current playback and separate reproduction`);
+    if (topic) assert.ok((await f.page.locator('#weekTopic').textContent()).includes(topic), `Week ${number} names current playback`);
     else assert.equal(saturday.length, 0, 'A finished project tail can leave a genuinely free Saturday');
     if (saturday.length) {
       const visibleMinutes = await f.page.locator(`#day-${saturday[0].date} .duration-chip`).allTextContents();
@@ -1002,9 +1001,9 @@ test('course playback uses each project quota without filling Studio weeks back 
       assert.ok(Math.abs(displayedMinutes(await card.locator('.duration-chip').textContent()) - video.durationMinutes) < 0.02);
     }
     if (number === 6) {
-      assert.deepEqual([...new Set(videos.map(task => task.projectId))], ['yibo'], 'Cloud video waits until all Yibo practice and verification finish');
-      assert.match(topic, /课程观看/);
-      assert.ok(saturday.some(task => task.activity === 'practice'), 'Video and module practice remain distinct');
+      assert.deepEqual([...new Set(videos.map(task => task.projectId))], ['yibo'], 'Cloud video waits until all Yibo videos finish');
+      assert.match(topic, /易播/);
+      assert.deepEqual(saturday, videos);
     }
     if ([20, 25].includes(number)) {
       assert.match(await f.page.locator('#weekMeta').textContent(), /易道云视频 2 小时/);
@@ -1014,38 +1013,39 @@ test('course playback uses each project quota without filling Studio weeks back 
       assert.match(await f.page.locator('#weekMeta').textContent(), /易道云视频 1 小时 5 分钟 23 秒/);
       assert.equal(videos[0].learningSegments.at(-1).title, '6.5 AI旁路分析引擎与热插拔Hook架构');
     }
-    if (number === 32) {
-      assert.equal(videos.length, 0, 'After the last original video, the remaining original project modules continue without new footage');
+    if (number >= 32) {
+      assert.equal(week.tasks.length, 0);
+      assert.match(await f.page.locator('#weekTasks').textContent(), /本周没有固定任务/);
+      assert.doesNotMatch(await f.page.locator('#weekMeta').textContent(), /固定 0 分钟/);
       assert.equal(/易道云视频/.test(await f.page.locator('#weekMeta').textContent()), false);
     }
   }
   await f.page.locator('#weekSelect').selectOption('1');
   const firstVideo = f.page.locator('#weekTasks [data-task-id="ydy5h-v1-w01-yibo"]');
-  const firstPractice = f.page.locator('#weekTasks [data-task-id="edoyun-module-v1-yibo-environment-ipc"]');
   assert.equal(await firstVideo.locator('.done-label').count(), 0);
   await firstVideo.locator('[data-task-action="toggle"]').click();
   await settled(f.page);
   assert.equal(await firstVideo.locator('.done-label').textContent(), '已完成');
   assert.equal(await firstVideo.evaluate(card => card.classList.contains('is-done')), true);
   assert.equal(await firstVideo.locator('[data-task-action="toggle"]').getAttribute('aria-pressed'), 'true');
-  assert.equal(await firstPractice.locator('.done-label').count(), 0, 'Video check-in never completes separate reproduction');
-  assert.equal(await firstPractice.locator('[data-progress-action="record-session"]').count(), 1);
-  assert.equal(await f.page.evaluate(() => taskDone('edoyun-module-v1-yibo-environment-ipc')), false);
+  assert.equal(await f.page.locator('#weekTasks [data-task-id^="edoyun-module-"]').count(), 0);
+  assert.deepEqual(await f.page.evaluate(() => allTasks.filter(t => t.track === 'ydy' && taskDone(t.id)).map(t => t.id)), ['ydy5h-v1-w01-yibo']);
   await f.page.setViewportSize({ width: 320, height: 844 });
   assert.equal(await f.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 });
 
-test('all twelve Course Studio video cards show two-hour blocks, current topics and prerequisites without old five-hour cards', { timeout: 45_000 }, async t => {
+test('all fifteen Course Studio video cards show their actual durations, topics and prerequisites', { timeout: 45_000 }, async t => {
   const f = await fixture(t);
   await planner(f.page);
   const studio = await f.page.evaluate(() => allTasks.filter(task => task.projectId === 'studio-course' && task.activity === 'video'));
-  assert.equal(studio.length, 12);
-  assert.deepEqual(studio.map(task => task.week), Array.from({ length: 12 }, (_, index) => index + 20));
-  assert.deepEqual(studio.map(task => Math.round(task.durationMinutes * 60)), [...Array(11).fill(7200), 3923]);
-  assert.equal(await f.page.evaluate(() => allTasks.some(task => /^ydy5h-v1-w\d+-studio-course$/.test(task.id))), false);
+  assert.equal(studio.length, 15);
+  assert.ok(studio.every(task => task.id.startsWith('ydy2h-v2-') && task.durationMinutes <= 120));
+  assert.deepEqual(studio.map(task => task.week), [13, 13, 13, 14, 15, 16, 16, 17, 18, 19, 19, 19, 20, 20, 22]);
+  assert.equal(studio.reduce((sum, task) => sum + Math.round(task.durationMinutes * 60), 0), 83123);
+  assert.equal(new Set(studio.flatMap(task => task.learningSegments.map(segment => segment.sectionId))).size, 48);
   const futurePrerequisites = await f.page.evaluate(() => allTasks.filter(task => (task.prerequisiteTaskIds || [])
     .some(id => !taskById.has(id) || taskPlanEnd(taskById.get(id)) > task.date)).map(task => task.id));
-  assert.deepEqual(futurePrerequisites, [], 'Project practice may only reference video/tasks already scheduled by that day');
+  assert.deepEqual(futurePrerequisites, [], 'Project videos depend only on earlier assignments');
   for (const task of studio) {
     await f.page.locator('#weekSelect').selectOption(String(task.week));
     const card = f.page.locator(`#weekTasks [data-task-id="${task.id}"]`);
@@ -1055,26 +1055,26 @@ test('all twelve Course Studio video cards show two-hour blocks, current topics 
       .find(item => item.track === 'ydy').title, task.week);
     assert.equal(await f.page.locator('#weekTopic .week-topic-line.ydy .week-topic-title').textContent(), topic,
       'Each Studio week shows its actual course and module topics');
-    assert.equal(await f.page.locator('#weekTasks [data-task-id^="ydy5h-"][data-task-id$="studio-course"]').count(), 0);
+    assert.equal(await f.page.locator('#weekTasks [data-task-id^="ydy5h-"], #weekTasks [data-task-id^="ydy2h-v1-"]').count(), 0);
   }
-  await f.page.locator('#weekSelect').selectOption('20');
-  assert.match(await f.page.locator('#weekMeta').textContent(), /易道云视频 2 小时/);
+  await f.page.locator('#weekSelect').selectOption(String(studio[0].week));
+  assert.match(await f.page.locator('#weekMeta').textContent(), /Course Studio 20 小时.*周六零声/);
   if (process.env.TRACKER_REVIEW_SCREENSHOT_DIR) {
     await fs.mkdir(process.env.TRACKER_REVIEW_SCREENSHOT_DIR, { recursive: true });
     await f.page.screenshot({ path: path.join(process.env.TRACKER_REVIEW_SCREENSHOT_DIR, 'studio-two-hour-desktop.png'), fullPage: true });
   }
   await f.page.setViewportSize({ width: 320, height: 844 });
-  assert.equal(await f.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'Two-hour Studio cards must fit at 320px');
+  assert.equal(await f.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'Thematic Studio cards must fit at 320px');
   if (process.env.TRACKER_REVIEW_SCREENSHOT_DIR) await f.page.screenshot({ path: path.join(process.env.TRACKER_REVIEW_SCREENSHOT_DIR, 'studio-two-hour-mobile.png'), fullPage: true });
 });
 
-test('an old five-hour Studio completion and playback stop stay visible on the new two-hour course cards', { timeout: 30_000 }, async t => {
+test('an old five-hour Studio completion and playback stop stay visible on the new thematic course cards', { timeout: 30_000 }, async t => {
   const oldId = 'ydy5h-v1-w13-studio-course';
   const f = await fixture(t, { seed: { [oldId]: { ...record(true), evidence: '旧安排完成记录' } } });
-  const firstId = 'ydy2h-v1-w13-studio-course';
-  assert.equal(await f.page.evaluate(id => taskDone(id), firstId), true, 'A completed former video block covers the first new two-hour block');
+  const firstId = await f.page.evaluate(() => allTasks.find(task => task.id.startsWith('ydy2h-v2-')).id);
+  assert.equal(await f.page.evaluate(id => taskDone(id), firstId), true, 'A completed former video block covers the first new thematic video');
   await planner(f.page);
-  await f.page.locator('#weekSelect').selectOption('20');
+  await f.page.locator('#weekSelect').selectOption('13');
   const card = f.page.locator(`#weekTasks [data-task-id="${firstId}"]`);
   assert.equal(await card.locator('.done-label').textContent(), '已完成');
   await card.locator('.task-title').click();
@@ -1103,41 +1103,33 @@ test('an old five-hour Studio completion and playback stop stay visible on the n
   assert.equal(await f.page.locator('#videoPositionText').inputValue(), await f.page.evaluate(value => clockSecond(value), position));
 });
 
-test('unified Edoyun search separates the only cloud course pass from its practice and moves directly from course completion to career', { timeout: 45_000 }, async t => {
+test('Edoyun search shows each video slot once and moves directly from course completion to career', { timeout: 45_000 }, async t => {
   const f = await fixture(t);
   await planner(f.page);
   const plan = await f.page.evaluate(() => ({
     cloud: allTasks.filter(task => task.projectId === 'yunzhujiao'),
-    oldPracticeIds: (DATA.legacyPracticeTasks || []).map(task => task.id),
-    goals: DATA.milestones.map(goal => ({ id: goal.id, date: goal.date,
+    oldPracticeIds: [...DATA.legacyPracticeTasks, ...DATA.legacyReferenceTasks].map(task => task.id),
+    goals: DATA.milestones.map(goal => ({ id: goal.id, date: goal.date, confirmedAt: goal.confirmedAt,
       lastTaskDate: milestoneTasks(goal).map(task => taskPlanEnd(task)).sort().at(-1) })),
     phases: planPhases
   }));
   assert.equal(plan.cloud.filter(task => task.activity === 'video').length, 9);
-  assert.equal(plan.cloud.filter(task => task.activity === 'practice').length, 11);
-  assert.ok(plan.cloud.every(task => task.week >= 9 && task.week <= 19), 'The old cloud course and practice sequence must not recur after the unified course pass');
-  assert.equal(plan.phases[0].end, '2027-05-23');
-  assert.equal(plan.phases[1].start, '2027-05-24', 'Career materials follow course and project completion with no extra deepening phase');
+  assert.deepEqual(plan.cloud.map(task => task.week), [9, 10, 10, 10, 10, 11, 11, 12, 12]);
+  assert.equal(plan.phases[0].end, '2027-05-30');
+  assert.equal(plan.phases[1].start, '2027-05-31', 'Career materials follow course and project completion with no extra deepening phase');
   await f.page.locator('#taskSearch').fill('云助教');
   const visibleIds = await f.page.locator('#weekTasks .task-card').evaluateAll(cards => cards.map(card => card.dataset.taskId));
   assert.equal(new Set(visibleIds).size, visibleIds.length, 'Search must render every scheduled task only once');
   assert.ok(plan.oldPracticeIds.every(id => !visibleIds.includes(id)), 'Archived practice records are not current scheduled assignments');
-  const transitionId = 'ydy5h-v1-w06-yibo';
-  const transitionSummary = await f.page.evaluate(id => taskById.get(id).summary, transitionId);
-  assert.ok(transitionSummary.includes('云助教'), 'The Yibo handoff explicitly mentions the next project');
-  assert.ok(visibleIds.includes(transitionId), 'Global search includes a real summary match from another project');
-  const transitionMatch = f.page.locator(`#weekTasks [data-task-id="${transitionId}"] .search-match-context`);
-  assert.equal(await transitionMatch.locator(':scope > span').textContent(), '匹配说明');
-  assert.equal(await transitionMatch.locator('p').textContent(), transitionSummary,
-    'The result explains why the Yibo handoff matches Cloud Teaching');
-  for (const id of ['edoyun-module-v1-yibo-crypto', 'ydy2h-v1-w13-studio-course', 'edoyun-module-v1-studio-course-environment-qt']) {
+  assert.deepEqual(visibleIds.filter(id => id.startsWith('ydy')), plan.cloud.map(t => t.id));
+  for (const id of ['edoyun-module-v1-yibo-crypto', 'ydy2h-v2-01-studio-course', 'edoyun-module-v1-studio-course-environment-qt']) {
     assert.ok(!visibleIds.includes(id), `Cloud search must not pull unrelated project task ${id} into cloud results`);
   }
   for (const task of plan.cloud) {
     const card = f.page.locator(`#weekTasks [data-task-id="${task.id}"]`);
     assert.equal(await card.count(), 1, `The unified cloud task ${task.id} appears once`);
-    assert.equal(await card.locator('.track.ydy').textContent(), task.activity === 'video' ? '易道云视频' : '配套练习');
-    assert.match(await card.locator('.task-title').textContent(), task.activity === 'video' ? /课程观看/ : /云助教/);
+    assert.equal(await card.locator('.track.ydy').textContent(), '易道云视频');
+    assert.equal(await card.locator('.task-title').textContent(), task.title.replace(/ · 课程观看$/, ''));
   }
   if (process.env.TRACKER_REVIEW_SCREENSHOT_DIR) {
     await fs.mkdir(process.env.TRACKER_REVIEW_SCREENSHOT_DIR, { recursive: true });
@@ -1150,7 +1142,10 @@ test('unified Edoyun search separates the only cloud course pass from its practi
   assert.ok(zeroVoiceIds.every(id => !studioIds.includes(id)), 'The phase name must not pull parallel Zero Voice lessons into Course Studio results');
   await f.page.locator('.nav-item[data-view="milestones"]').click();
   for (const goal of plan.goals) {
-    if (goal.date) {
+    if (goal.confirmedAt) {
+      assert.equal(goal.id, 'yibo');
+      assert.equal(await f.page.locator('[data-milestone-id="yibo"] .goal-date time').textContent(), '2026年12月12日');
+    } else if (goal.date) {
       assert.equal(goal.date, goal.lastTaskDate, `${goal.id}: milestone is the last real task date`);
       assert.equal(await f.page.locator(`[data-milestone-id="${goal.id}"] time`).getAttribute('datetime'), goal.date);
     } else {
@@ -1162,7 +1157,7 @@ test('unified Edoyun search separates the only cloud course pass from its practi
   await f.page.locator('#taskSearch').fill('');
   assert.equal(await f.page.locator('#phase-projects').count(), 0);
   await f.page.locator('#phase-career').click();
-  assert.equal(await f.page.locator('#weekSelect').inputValue(), '34');
+  assert.equal(await f.page.locator('#weekSelect').inputValue(), '35');
   const career = await f.page.evaluate(() => selectedWeekData());
   assert.ok(career.tasks.length > 0 && career.tasks.every(task => task.track === 'review'), 'Career materials follow original course completion without additional polishing');
   const materials = await f.page.evaluate(() => {
@@ -1227,8 +1222,8 @@ test('continue learning catches up from the first gap, advances after check-in, 
   assert.equal(await f.page.locator('#continue-track-ydy').getAttribute('aria-pressed'), 'true', 'Manual choice does not push 零声 on Sunday');
 });
 
-test('finishing 零声 ahead of schedule opens weekday project practice and phase progress stays separate', { timeout: 30_000 }, async t => {
-  const f = await fixture(t, { mobile: true });
+test('v4 finishing 零声 early leaves weekdays free, with video reminders and separate phase progress', { timeout: 30_000 }, async t => {
+  const f = await fixture(t, { mobile: true, videoOnly: true });
   await f.page.clock.setFixedTime(new Date('2026-10-21T04:00:00Z'));
   await f.page.evaluate(() => {
     const stamp = freshTimestamp();
@@ -1236,14 +1231,15 @@ test('finishing 零声 ahead of schedule opens weekday project practice and phas
     localRevision++; saveState(); render(); syncToServer({ silent: true });
   });
   await settled(f.page);
-  const expectedPractice = await f.page.evaluate(() => allTasks.find(task => task.track === 'ydy' && task.activity === 'practice' && !taskDone(task.id)));
   assert.equal(await f.page.locator('#continue-track-ydy').getAttribute('aria-pressed'), 'true');
-  assert.equal(await f.page.locator('#todayBox .task-card').getAttribute('data-task-id'), expectedPractice.id);
-  assert.match(await f.page.locator('#todayBox .continue-prerequisite').textContent(), /前置任务尚未打卡.*周六先补前置/);
-  await f.page.locator('#todayBox [data-task-action="details"]').first().click();
+  assert.equal(await f.page.locator('#todayBox .task-card').count(), 0);
+  assert.match(await f.page.locator('#todayBox').innerText(), /没有固定任务/);
+  assert.match(await f.page.locator('#continueBox').innerText(), /周六/);
+  assert.doesNotMatch(await f.page.locator('#overviewView').innerText(), /配套练习|自测|代码复现|按需补漏/);
+  await f.page.evaluate(() => openTaskDetails('ydy5h-v1-w02-yibo'));
   const prerequisiteLink = f.page.locator('#taskDialogBody .detail-prerequisites [data-prerequisite-task-id]').first();
   const prerequisite = await prerequisiteLink.getAttribute('data-prerequisite-task-id');
-  assert.ok(prerequisite, 'Practice links to its prerequisite lesson task');
+  assert.equal(prerequisite, 'ydy5h-v1-w01-yibo');
   await prerequisiteLink.click();
   await f.page.locator('#plannerView').waitFor({ state: 'visible' });
   assert.equal(await f.page.locator('#plannerView').isVisible(), true);
@@ -1263,18 +1259,18 @@ test('finishing 零声 ahead of schedule opens weekday project practice and phas
   assert.equal(await f.page.locator('#progressPct').textContent(), '100%');
   assert.equal(await f.page.locator('#doneDays').textContent(), String(counts.courses));
   assert.equal(await f.page.locator('#totalDays').textContent(), String(counts.courses));
-  assert.match(await f.page.locator('#overallProgressSummary').textContent(), new RegExp(`全计划必修 ${counts.done} / ${counts.all} 项`));
+  assert.match(await f.page.locator('#overallProgressSummary').textContent(), new RegExp(`全计划 ${counts.done} / ${counts.all} 项`));
   await f.page.locator('#progress-phase-career').click();
   assert.equal(await f.page.locator('#progressPct').textContent(), `${Math.round(counts.careerDone * 100 / counts.career)}%`);
   assert.equal(await f.page.locator('#doneDays').textContent(), String(counts.careerDone), 'Zero Voice completed ahead remains counted in its actual phase');
   assert.equal(await f.page.evaluate(() => allLearningComplete()), true, 'The original course work is the entire required learning gate');
-  assert.equal(await f.page.locator('#overallProgressSummary').textContent(), `全计划必修 ${counts.done} / ${counts.all} 项 · ${Math.round(counts.done * 100 / counts.all)}% · 按需补漏 0 / 1`);
+  assert.equal(await f.page.locator('#overallProgressSummary').textContent(), `全计划 ${counts.done} / ${counts.all} 项 · ${Math.round(counts.done * 100 / counts.all)}%`);
 });
 
 test('legacy project evidence stays folded and read-only across reload and export without completing current work', { timeout: 30_000 }, async t => {
   const f = await fixture(t);
   const project = await f.page.evaluate(() => {
-    const goal = DATA.milestones.find(goal => goal.kind === 'project');
+    const goal = DATA.milestones.find(goal => goal.kind === 'project' && !goal.confirmedAt);
     return { id: goal.id, reviewKey: milestoneReviewKey(goal) };
   });
   const scriptCount = await f.page.locator('script').count();
@@ -1339,25 +1335,33 @@ test('the career phase clears an unavailable source filter while global search c
   assert.equal(await f.page.locator('#weekTasks .task-card .track.ls').count(), 0, 'Clearing global search returns to the career reference week');
 });
 
-test('project reference directions follow source filters without leaking into search or task outlines', { timeout: 30_000 }, async t => {
+test('removed project directions stay absent from source filters, search and task outlines while task filtering still works', { timeout: 30_000 }, async t => {
   const f = await fixture(t);
   await planner(f.page);
-  const directions = f.page.locator('#weekTasks [data-optional-extension-id]');
-  assert.equal(await directions.count(), 3);
+  const directions = f.page.locator('#weekTasks [data-optional-extensions], #weekTasks [data-optional-extension-id]');
+  assert.equal(await directions.count(), 0);
   for (const track of ['ls', 'review', 'ydy', 'all']) {
     await f.page.locator('#trackFilter').selectOption(track);
-    assert.equal(await directions.count(), ['all', 'ydy'].includes(track) ? 3 : 0,
-      `Project references must follow the selected ${track} source`);
+    assert.equal(await directions.count(), 0, `The removed directory stays absent for the ${track} source`);
+    const expected = await f.page.evaluate(track => scheduledTasksForWeek(selectedWeekData())
+      .filter(task => track === 'all' || task.track === track).map(task => task.id), track);
+    assert.deepEqual(await f.page.locator('#weekTasks .day-group .task-card')
+      .evaluateAll(cards => cards.map(card => card.dataset.taskId)), expected,
+    `${track}: source filtering still lists every matching scheduled task`);
   }
   const title = await f.page.evaluate(() => allTasks.find(task => task.track === 'ls').title);
   await f.page.locator('#taskSearch').fill(title);
   assert.equal(await directions.count(), 0);
   assert.ok(await f.page.locator('#weekTasks .task-card').count() > 0);
   await f.page.locator('#taskSearch').fill('');
-  assert.equal(await directions.count(), 3);
+  assert.equal(await directions.count(), 0);
   await f.page.evaluate(() => openProgressList('ydy', 'studio-course', 'all', 'courses'));
   assert.equal(await f.page.locator('#plannerView').evaluate(node => node.classList.contains('is-outline')), true);
-  assert.equal(await directions.count(), 0, 'An exact task outline contains no unrelated reference directions');
+  assert.equal(await directions.count(), 0, 'The removed directory does not reappear in a task outline');
+  const projectIds = await f.page.evaluate(() => DATA.milestones.find(goal => goal.id === 'studio-course').taskIds);
+  assert.deepEqual(await f.page.locator('#weekTasks .task-outline-item')
+    .evaluateAll(items => items.map(item => item.dataset.taskId).sort()), [...projectIds].sort(),
+  'Removing reference directions keeps the complete Studio task outline');
 });
 
 test('compact milestone details retain expanded context across sync and Back and Forward', { timeout: 45_000 }, async t => {
@@ -1409,7 +1413,7 @@ test('compact milestone details retain expanded context across sync and Back and
 test('synchronized legacy review flags cannot override automatic completion or hide a cancelled video', { timeout: 30_000 }, async t => {
   const f = await fixture(t);
   const project = await f.page.evaluate(() => {
-    const goal = DATA.milestones.find(goal => goal.kind === 'project');
+    const goal = DATA.milestones.find(goal => goal.kind === 'project' && !goal.confirmedAt);
     return { id: goal.id, reviewKey: milestoneReviewKey(goal), taskIds: milestoneTasks(goal).map(task => task.id) };
   });
   await f.page.evaluate(ids => { for (const id of ids) changeTask(id, true, false); }, project.taskIds);
@@ -1432,7 +1436,7 @@ test('synchronized legacy review flags cannot override automatic completion or h
   await f.page.locator('#detailToggleBtn').click();
   await settled(f.page);
   assert.equal(await f.page.evaluate(id => taskDone(id), videoId), false);
-  assert.notEqual(await card.locator('.goal-status').textContent(), '已完成', 'A missing video reopens the project even while its final self-test remains checked');
+  assert.notEqual(await card.locator('.goal-status').textContent(), '已完成', 'A missing video reopens the project even while its final video remains checked');
   assert.equal(await card.locator('.goal-meter').getAttribute('aria-valuenow'), String(project.taskIds.length - 1));
   const accepted = { done: true, updatedAt: '2026-10-02T00:00:00.000Z', evidence: '另一设备更新后的旧成果说明' };
   f.inject(project.reviewKey, accepted);
@@ -1447,4 +1451,187 @@ test('synchronized legacy review flags cannot override automatic completion or h
   assert.ok((await history.textContent()).includes(accepted.evidence));
   assert.equal(await history.locator('button,input,textarea').count(), 0);
   assert.equal(await f.page.locator('[data-milestone-review],#milestoneReviewDialog').count(), 0);
+});
+
+test('the 84-session plan links the next unwatched intervals and keeps the WebRTC review visible on mobile', { timeout: 30_000 }, async t => {
+  const { page } = await fixture(t, { mobile: true });
+  const days = await page.evaluate(() => {
+    const ls = allTasks.filter(task => task.track === 'ls');
+    for (const task of ls.filter(task => !task.studyDay)) state.entries[task.id] = { done: true };
+    const next = learningRecommendation('ls', '2026-12-19').next;
+    const deep = ls.filter(task => task.studyStage === 'D');
+    return { next: next.studyDay, deep: deep.map(task => task.id),
+      review: deep.find(task => task.studyDay === 78).id };
+  });
+  assert.equal(days.next, 1);
+  await planner(page);
+  await page.locator('#taskSearch').fill('WebRTC 深入');
+  const cards = page.locator('#weekTasks .task-card[data-task-id]');
+  assert.deepEqual(await cards.evaluateAll(items => items.map(el => el.dataset.taskId)), days.deep);
+  await page.locator(`#weekTasks [data-task-id="${days.review}"] .task-title`).click();
+  const dialog = page.locator('#taskDialogBody');
+  assert.match(await dialog.innerText(), /第 78 段/);
+  assert.match(await dialog.locator('.detail-budget').textContent(), /课程观看9分7秒.*课程复盘30分钟/);
+  assert.equal(await dialog.locator('.detail-steps li').count(), 3);
+  assert.match(await dialog.locator('.segment-row').textContent(), /1:56:01.*2:05:08/);
+  assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+});
+
+test('split lessons show original intervals and adjacent lessons do not inherit a topic search', { timeout: 45_000 }, async t => {
+  const { page } = await fixture(t, { mobile: true });
+  const data = await page.evaluate(() => {
+    const days = allTasks.filter(t => t.studyDay);
+    return {
+      summaries: new Set(days.map(t => t.summary)).size,
+      parts: days.slice(71, 74).map(taskDescription),
+      first: taskDescription(days[0]),
+      firstDetail: segmentMarkup(days[0])
+    };
+  });
+  assert.equal(data.summaries, 84);
+  assert.match(data.first, /1:48:16 – 1:56:17.*00:00 – 21:10.*21:35 – 32:24/);
+  assert.match(data.firstDetail, /第 1\/2 段 · 00:00 – 21:10/, 'Part order follows the source even when the tail was completed earlier');
+  for (const [index, text] of data.parts.entries()) assert.ok(text.includes(`第 ${index + 1}/4 段`));
+  await planner(page);
+  await page.locator('#trackFilter').selectOption('ls');
+  for (const [term, expected] of [['零声复盘', [78]], ['WHIP', [72,73,74,75,79,80,81]], ['WHEP', [72,73,74,75,81,82,83,84]]]) {
+    await page.locator('#taskSearch').fill(term);
+    const cards = page.locator('#weekTasks .task-card');
+    const ids = await cards.evaluateAll(items => items.map(item => taskById.get(item.dataset.taskId).studyDay));
+    assert.deepEqual(ids, expected, term);
+    assert.equal(await cards.locator('.search-match-context button[data-detail-segment]').count(), 0);
+  }
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+});
+
+test('the compact planner only shows relevant reminders and keeps course actions accessible', { timeout: 45_000 }, async t => {
+  const { page } = await fixture(t, { mobile: true });
+  await page.clock.setFixedTime(new Date('2026-10-10T03:00:00Z'));
+  await page.evaluate(() => render());
+  const overview = await page.locator('body').innerText();
+  assert.doesNotMatch(overview, /AUDIO \/ VIDEO|STUDY WORKSPACE|每周可用|不固定排课|按实际进度|平台课程有效至/);
+  assert.equal(await page.locator('#planSummary').isVisible(), false);
+  await page.locator('.plan-rules summary').click();
+  assert.match(await page.locator('#planSummary').innerText(), /2027年6月7日/);
+  await planner(page);
+  await page.locator('#weekSelect').selectOption('11');
+  await page.locator('#trackFilter').selectOption('ls');
+  const lessons = await page.evaluate(() => DATA.weeks[10].tasks.filter(task => task.track === 'ls').length);
+  assert.equal(await page.locator('#weekTasks .task-card').count(), lessons);
+  assert.equal(await page.locator('#weekTasks .day-count').count(), 1);
+  assert.equal(await page.locator('#weekTasks .day-count').textContent(), `0 / ${lessons}`);
+  assert.doesNotMatch(await page.locator('#weekTasks').innerText(), /周日机动|课程观看/);
+  for (const width of [320, 390, 768, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    const layout = await page.evaluate(() => ({
+      overflow: document.documentElement.scrollWidth > innerWidth,
+      firstTitle: document.querySelector('#weekTasks .task-title').getBoundingClientRect().top
+    }));
+    assert.equal(layout.overflow, false, `Weekly plan fits at ${width}px`);
+    assert.ok(layout.firstTitle < 740, `The first task is visible above the mobile navigation at ${width}px`);
+  }
+  await page.locator('#weekTasks .task-title').nth(1).click();
+  assert.equal(await page.locator('#videoSegmentSelect').isVisible(), false);
+  assert.equal(await page.locator('#videoPositionText').isVisible(), true);
+  assert.equal(await page.locator('#taskDialogBody .segment-row').count(), 1);
+  await page.keyboard.press('Escape');
+  await page.locator('#weekTasks .task-title').first().click();
+  assert.equal(await page.locator('#videoSegmentSelect').isVisible(), true);
+  assert.doesNotMatch(await page.locator('#taskDialogBody').innerText(), /第 123 课已完成/);
+});
+
+test('Studio weekdays keep videos with their source work and Saturday retains all Zero Voice slots', { timeout: 40_000 }, async t => {
+  const { page, server } = await fixture(t, { mobile: true });
+  const showDay = async date => {
+    await page.clock.setFixedTime(new Date(date + 'T04:00:00Z'));
+    await page.evaluate(() => render());
+    return page.locator('#todayBox .today-task').evaluateAll(cards => cards.map(card => card.dataset.taskId));
+  };
+  const expected = await page.evaluate(() => {
+    const stamp = freshTimestamp();
+    for (const task of requiredLearningTasks()) {
+      if (task.date < '2026-12-14') state.entries[task.id] = createEntry(true, stamp);
+    }
+    const ids = day => allTasks.filter(task => task.date === day).map(task => task.id);
+    return { cloud: ids('2026-12-14'), saturday: ids('2026-12-19'), studio: ids('2026-12-28') };
+  });
+  assert.deepEqual(await showDay('2026-12-14'), expected.cloud);
+  assert.deepEqual(await showDay('2026-12-19'), expected.saturday);
+  assert.equal(await page.locator('#continue-track-ls').getAttribute('aria-pressed'), 'true');
+  assert.deepEqual(await showDay('2026-12-20'), []);
+  assert.deepEqual(await showDay('2026-12-28'), expected.cloud, 'Finish Cloud before starting Studio');
+  await page.evaluate(() => {
+    for (const task of allTasks.filter(task => task.projectId === 'yunzhujiao')) state.entries[task.id] = createEntry(true, freshTimestamp());
+  });
+  assert.deepEqual(await showDay('2026-12-28'), expected.studio);
+  assert.equal(await page.locator('#continue-track-ydy').getAttribute('aria-pressed'), 'true');
+  assert.match(await page.locator('#todayHint').textContent(), /4 小时/);
+  const cards = page.locator('#todayBox .today-task');
+  await cards.first().locator('[data-task-action="toggle"]').click();
+  await settled(page);
+  assert.equal(server()[expected.studio[0]].done, true);
+  assert.equal(await page.evaluate(() => learningRecommendation('ydy').next.id), expected.studio[1]);
+  await cards.last().locator('.task-title').click();
+  assert.match(await page.locator('#taskDialogBody').innerText(), /CMakeLists\.txt/);
+  assert.doesNotMatch(await page.locator('#taskDialogBody').innerText(), /配套练习|累计投入/);
+  await page.keyboard.press('Escape');
+  await cards.last().locator('[data-task-action="toggle"]').click();
+  await settled(page);
+  assert.equal(server()[expected.studio[1]].done, true);
+  assert.equal(await page.evaluate(() => learningRecommendation('ydy').next.date), '2026-12-29');
+  await planner(page);
+  await page.locator('#weekSelect').selectOption('23');
+  assert.match(await page.locator('#weekMeta').innerText(), /Course Studio 20 小时.*周六零声/);
+  assert.equal(await page.locator('#weekTasks .task-card.is-project').count(), 5);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+});
+
+test('Studio buffers show the time available for catch-up without adding check-ins', async t => {
+  const { page, server } = await fixture(t, { mobile: true });
+  await planner(page);
+  const buffers = await page.evaluate(() => DATA.weeks.flatMap(week => (week.studioBuffers || [])
+    .map(({ minutes }) => ({ minutes, week: week.week, ids: week.tasks.map(task => task.id) }))));
+  assert.equal(buffers.length, 5);
+  assert.equal(buffers.reduce((sum, slot) => sum + slot.minutes, 0), 16 * 60);
+  for (const slot of buffers) {
+    await page.locator('#weekSelect').selectOption(String(slot.week));
+    assert.match(await page.locator('#weekMeta').textContent(), /机动/);
+    const buffer = page.locator('#weekTasks .studio-buffer');
+    assert.equal(await buffer.isVisible(), true);
+    assert.equal(displayedMinutes(await buffer.innerText()), slot.minutes);
+    assert.equal(await buffer.locator('button, [data-task-id]').count(), 0);
+    assert.deepEqual(await page.locator('#weekTasks .task-card').evaluateAll(cards => cards.map(card => card.dataset.taskId)), slot.ids);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  }
+  await page.locator('#trackFilter').selectOption('ls');
+  assert.equal(await page.locator('#weekTasks .studio-buffer').count(), 0);
+  assert.deepEqual(server(), {});
+});
+
+test('Studio V1 gates career preparation even after all platform videos and Zero Voice lessons are checked', async t => {
+  const { page } = await fixture(t);
+  const result = await page.evaluate(() => {
+    const end = allTasks.findLast(task => task.activity === 'implementation');
+    const first = allTasks.find(task => task.activity === 'implementation');
+    const milestone = DATA.milestones.find(goal => goal.id === 'studio-course');
+    const snapshot = () => [
+      learningRecommendation('ydy', '2027-05-31').next?.id || '',
+      milestoneProgress(milestone).checked,
+      learningRecommendation('review', '2027-05-31').blockedByLearning
+    ];
+    const stamp = freshTimestamp();
+    for (const task of requiredLearningTasks()) {
+      if (task.activity !== 'implementation') state.entries[task.id] = createEntry(true, stamp);
+    }
+    const original = snapshot();
+    for (const task of allTasks.filter(task => task.activity === 'implementation')) state.entries[task.id] = createEntry(true, stamp);
+    const complete = snapshot();
+    delete state.entries[end.id];
+    return { first: first.id, last: end.id, original, complete, reopened: snapshot(),
+      confirmedOnly: allTasks.filter(task => task.projectId === 'yibo' && taskDone(task.id)).length };
+  });
+  assert.deepEqual(result.original, [result.first, false, true]);
+  assert.deepEqual(result.complete, ['', true, false]);
+  assert.deepEqual(result.reopened, [result.last, false, true]);
+  assert.equal(result.confirmedOnly, 0);
 });

@@ -5,6 +5,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { test } = require('node:test');
+const { withPractice } = require('./practice-fixture');
+const { withVideoOnly } = require('./video-only-fixture');
 
 const source = fs.readFileSync(path.join(__dirname, '..', 'tracker-ui.js'), 'utf8').replace(/\ninit\(\);\s*$/, '\n');
 const stamp = '2027-04-26T00:00:00.000Z';
@@ -159,15 +161,17 @@ test('optional repairs cannot block project transitions, mandatory milestones or
     /data-on-demand-tasks.*按需补漏.*yibo-repair.*data-progress-action="record-session"/s);
 });
 
-test('project completion follows every required task and selftest, reverses on cancellation and ignores old review flags', () => {
-  const real = realPlan();
+for (const [scope, makePlan, finalId, earlierId] of [
+  ['archived v4 video', () => withVideoOnly(realPlan()), 'ydy5h-v1-w06-yibo', 'ydy5h-v1-w03-yibo'],
+  ['archived practice', () => withPractice(realPlan()), 'edoyun-module-v1-yibo-selftest', 'edoyun-module-v1-yibo-http']
+]) test(`${scope} completion follows every required task, reverses on cancellation and ignores old review flags`, () => {
+  const real = makePlan();
   const goal = real.milestones.find(item => item.id === 'yibo');
-  const selftest = 'edoyun-module-v1-yibo-selftest';
-  const module = 'edoyun-module-v1-yibo-http';
-  assert.ok(goal.taskIds.includes(selftest));
+  assert.ok(goal.taskIds.includes(finalId));
+  assert.ok(goal.taskIds.includes(earlierId));
   for (const reviewDone of [true, false]) {
     const originalReview = { done: reviewDone, updatedAt: stamp, evidence: '保留的旧项目说明 https://example.test/original-project' };
-    const entries = Object.fromEntries(goal.taskIds.filter(id => id !== selftest).map(id => [id, { done: true, updatedAt: stamp }]));
+    const entries = Object.fromEntries(goal.taskIds.filter(id => id !== finalId).map(id => [id, { done: true, updatedAt: stamp }]));
     entries[goal.reviewKey] = originalReview;
     const h = harness(entries, JSON.parse(JSON.stringify(real)));
     h.run('focusSnapshot = () => null; captureToastFocus = () => null;');
@@ -177,7 +181,7 @@ test('project completion follows every required task and selftest, reverses on c
     h.run('renderMilestones()');
     assert.match(h.nodes.get('milestoneSummary').innerHTML, /0 \/ 3/);
 
-    h.run(`changeTask(${JSON.stringify(selftest)}, true, false); renderMilestones();`);
+    h.run(`changeTask(${JSON.stringify(finalId)}, true, false); renderMilestones();`);
     assert.equal(h.run(`milestoneProgress(DATA.milestones.find(item => item.id === 'yibo')).checked`), true);
     assert.equal(h.run('activeProjectLearningGroup()'), 'yunzhujiao');
     assert.match(h.run(`milestoneCard(DATA.milestones.find(item => item.id === 'yibo'), 0)`), />已完成</);
@@ -185,16 +189,16 @@ test('project completion follows every required task and selftest, reverses on c
     assert.deepEqual(h.json(`state.entries[${JSON.stringify(goal.reviewKey)}]`), originalReview,
       'Completing a project must not create or rewrite an independent review record');
 
-    h.run(`changeTask(${JSON.stringify(selftest)}, false, false); renderMilestones();`);
+    h.run(`changeTask(${JSON.stringify(finalId)}, false, false); renderMilestones();`);
     assert.equal(h.run(`milestoneProgress(DATA.milestones.find(item => item.id === 'yibo')).checked`), false);
     assert.equal(h.run('activeProjectLearningGroup()'), 'yibo');
     assert.doesNotMatch(h.run(`milestoneCard(DATA.milestones.find(item => item.id === 'yibo'), 0)`), />已完成</);
     assert.match(h.nodes.get('milestoneSummary').innerHTML, /0 \/ 3/);
 
-    h.run(`changeTask(${JSON.stringify(selftest)}, true, false); changeTask(${JSON.stringify(module)}, false, false);`);
-    assert.equal(h.run(`taskDone(${JSON.stringify(selftest)})`), true);
+    h.run(`changeTask(${JSON.stringify(finalId)}, true, false); changeTask(${JSON.stringify(earlierId)}, false, false);`);
+    assert.equal(h.run(`taskDone(${JSON.stringify(finalId)})`), true);
     assert.equal(h.run(`milestoneProgress(DATA.milestones.find(item => item.id === 'yibo')).checked`), false,
-      'A finished selftest cannot stand in for a canceled earlier required module');
+      'A finished last task cannot stand in for a canceled earlier requirement');
     assert.equal(h.run('activeProjectLearningGroup()'), 'yibo');
     assert.deepEqual(h.json(`state.entries[${JSON.stringify(goal.reviewKey)}]`), originalReview);
   }
@@ -349,9 +353,8 @@ test('platform deadline notices use each project expiry and never defer inaccess
   assert.deepEqual(h.json('state.entries'), {}, 'Expiry notices cannot alter check-ins or mark inaccessible lessons as completed');
 });
 
-test('real week topics preserve concise Zero Voice themes and lesson sources while showing continued project modules', () => {
-  const html = fs.readFileSync(path.join(__dirname, '..', 'study-tracker.html'), 'utf8');
-  const real = JSON.parse(html.match(/const DATA\s*=\s*(\{[\s\S]*?\})\s*;\s*<\/script>/)[1]);
+test('archived week topics preserve concise Zero Voice themes and lesson sources while showing continued project modules', () => {
+  const real = withPractice(realPlan());
   const h = harness({}, real);
   const configured = real.weeks[0].topics.filter(topic => topic.track === 'ls');
   assert.ok(configured[0].title.trim());
@@ -368,9 +371,8 @@ test('real week topics preserve concise Zero Voice themes and lesson sources whi
     'The second week must retain the module continuation topic');
 });
 
-test('every real plan week renders its sessions, mandatory progress and on-demand pools without duplicating stored modules', () => {
-  const html = fs.readFileSync(path.join(__dirname, '..', 'study-tracker.html'), 'utf8');
-  const real = JSON.parse(html.match(/const DATA\s*=\s*(\{[\s\S]*?\})\s*;\s*<\/script>/)[1]);
+test('every current week renders only required work without duplicating tasks or adding the former repair pool', () => {
+  const real = realPlan();
   const h = harness({}, real);
   const counts = h.json(`(() => {
     const original = allTasks.length;
@@ -385,7 +387,10 @@ test('every real plan week renders its sessions, mandatory progress and on-deman
   assert.equal(counts.after, counts.original, 'Calendar rendering never materializes duplicate module tasks');
   assert.equal(counts.entries, 0, 'Rendering plans and historical gates never writes fake progress');
   assert.equal(counts.required + counts.optional, counts.original);
-  assert.match(h.nodes.get('overallProgressSummary').textContent, /全计划必修.*按需补漏/);
+  assert.equal(counts.optional, 0);
+  assert.match(h.nodes.get('overallProgressSummary').textContent, /全计划 6 \/ 267 项.*含 6 项已确认学完/,
+    'Yibo was confirmed as a complete project without creating six individual check-ins');
+  assert.doesNotMatch(h.nodes.get('overallProgressSummary').textContent, /按需补漏/);
 });
 
 test('removed FFmpeg videos retain read-only history and exact backup timestamps while current progress remains independent', async () => {
@@ -404,7 +409,7 @@ test('removed FFmpeg videos retain read-only history and exact backup timestamps
   assert.doesNotMatch(h.nodes.get('overallProgressSummary').textContent, /选看课程/);
   const goal = h.run(`milestoneCard(DATA.milestones.find(goal => goal.id === 'courses'), 0)`);
   assert.doesNotMatch(goal, /选看课程|按需补漏/);
-  const history = h.run(`legacyTaskRecordMarkup(taskById.get(${JSON.stringify(current)}), { readOnly: true })`);
+  const history = h.run(`legacyTaskRecordMarkup(taskById.get(${JSON.stringify(current)}))`);
   for (const text of ['4.2原笔记保留', '旧下半节停点', 'https://example.com/old-flv', '原第 1 节 · 10:00',
     '原第 1 节 · 05:00', records[first].updatedAt, records[second].updatedAt]) assert.ok(history.includes(text), text);
   assert.doesNotMatch(history, /data-task-action|data-progress-action|<button/);
@@ -439,7 +444,7 @@ test('retired versions disappear from active search while their former weekdays 
   assert.equal(h.run(`allTasks.filter(task => task.track === 'ls' && taskSearchText(task).includes('4.2')).length`), 0);
   assert.match(h.nodes.get('weekCount').textContent, /全计划找到 0 项/);
   assert.doesNotMatch(h.nodes.get('weekTasks').innerHTML, /ls40-00649-00688|ls40-00688-00726/);
-  assert.equal(h.run(`progressScopeTasks({ phase: 'courses', track: 'ls', project: '' }).length`), 122);
+  assert.equal(h.run(`progressScopeTasks({ phase: 'courses', track: 'ls', project: '' }).length`), 107);
   h.run(`for (const task of allTasks.filter(task => task.track === 'ls' && task.date < '2026-10-28'))
     state.entries[task.id] = { done: true, updatedAt: ${JSON.stringify(stamp)} };`);
   for (const date of ['2026-10-28', '2026-10-29']) {

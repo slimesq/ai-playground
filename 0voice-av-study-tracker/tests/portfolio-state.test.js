@@ -12,9 +12,13 @@ const data = JSON.parse(fs.readFileSync(path.join(project, 'study-tracker.html')
   .match(/const DATA\s*=\s*(\{[\s\S]*?\})\s*;\s*<\/script>/)[1]);
 const stamp = '2027-06-01T12:00:00.000Z';
 const tasks = data.weeks.flatMap(week => week.tasks);
-const coreFinal = tasks.find(task => task.id === 'edoyun-module-v1-studio-course-selftest-handoff');
+const finalVideo = tasks.filter(task => task.projectId === 'studio-course' && task.activity === 'video').at(-1);
+const finalProjectTask = tasks.filter(task => task.projectId === 'studio-course').at(-1);
+const retiredPractice = data.legacyReferenceTasks.filter(task => task.id.startsWith('edoyun-module-v1-'));
 const cancelledWork = data.legacyReferenceTasks.filter(task => task.id.startsWith('studio-portfolio-v1-') || task.id === 'studio-functional-v1-optional-remediation');
 const legacyDeepening = data.legacyReferenceTasks.filter(task => task.id.startsWith('studio-functional-v1-') && !task.optional);
+const retiredGoals = data.legacyMilestones.filter(goal => ['studio-portfolio', 'studio-rtc', 'studio-validation'].includes(goal.id));
+const oldReviewKeys = [...new Set(retiredGoals.flatMap(goal => [goal.reviewKey, ...(goal.historicalReviewKeys || [])]).filter(Boolean))];
 
 function harness(entries = {}, custom = data, preferences = {}) {
   const saved = new Map([['av_study_tracker_regenerated_v2', JSON.stringify({ entries })],
@@ -45,22 +49,22 @@ function finishLearning(h, except = []) {
   h.run(`for (const task of requiredLearningTasks().filter(task => !${JSON.stringify(except)}.includes(task.id))) state.entries[task.id] = createEntry(true, ${JSON.stringify(stamp)});`);
 }
 
-test('the original Studio course handoff opens career preparation directly without any replacement portfolio gate', () => {
+test('the final Studio task opens career preparation directly without a retired portfolio gate', () => {
   assert.deepEqual(data.planPhases.map(phase => phase.id), ['courses', 'career']);
   assert.equal(tasks.some(task => task.activity === 'portfolio'), false);
   assert.equal(cancelledWork.length, 5);
   const firstCareer = tasks.find(task => task.track === 'review');
   const h = harness();
-  finishLearning(h, [coreFinal.id]);
+  finishLearning(h, [finalProjectTask.id]);
   const before = h.json(`(() => {
     const date = DATA.careerWorkflow.preparationStartDate;
-    return { id: learningRecommendation(defaultContinueTrack(date), date).next?.id,
+    return { id: learningRecommendation('ydy', ${JSON.stringify(finalProjectTask.date)}).next?.id,
       today: todayLearningSelection(date).tasks.map(task => task.id), blocked: learningRecommendation('review', date).blockedByLearning };
   })()`);
-  assert.equal(before.id, coreFinal.id);
-  assert.deepEqual(before.today, [coreFinal.id]);
+  assert.equal(before.id, finalProjectTask.id);
+  assert.deepEqual(before.today, [finalProjectTask.id], 'Unfinished Studio work keeps the career recommendation on hold');
   assert.equal(before.blocked, true, 'Only unfinished original course work delays career preparation');
-  h.run(`changeTask(${JSON.stringify(coreFinal.id)}, true)`);
+  h.run(`changeTask(${JSON.stringify(finalProjectTask.id)}, true)`);
   const after = h.json(`(() => {
     const date = DATA.careerWorkflow.preparationStartDate;
     const next = learningRecommendation(defaultContinueTrack(date), date).next;
@@ -76,19 +80,20 @@ test('the original Studio course handoff opens career preparation directly witho
   assert.doesNotMatch(after.html, /data-task-action="toggle"/);
 });
 
-test('cancelled portfolio work and optional directions do not enter fixed sessions, required counts or application readiness', () => {
+test('removed optional directions and cancelled portfolio work do not enter fixed sessions, required counts or application readiness', () => {
   const h = harness();
-  const excluded = data.optionalExtensions.flatMap(extension => [extension.id, ...extension.historicalTaskIds]);
-  assert.equal(data.optionalExtensions.length, 3);
-  assert.equal(tasks.length, 208);
-  assert.equal(h.run('requiredTasks().length'), 207);
-  assert.equal(h.run('requiredLearningTasks().length'), 184);
+  assert.equal(retiredPractice.length, 36);
+  const excluded = [...cancelledWork, ...legacyDeepening, ...retiredPractice].map(task => task.id);
+  assert.equal(Object.hasOwn(data, 'optionalExtensions'), false);
+  assert.equal(tasks.length, 267);
+  assert.equal(h.run('requiredTasks().length'), 267);
+  assert.equal(h.run('requiredLearningTasks().length'), 238);
+  assert.equal(h.run("requiredLearningTasks().some(task => task.projectId === 'yibo')"), false);
+  assert.equal(h.run("allTasks.filter(task => task.projectId === 'yibo' && !taskDone(task.id)).length"), 6);
   assert.equal(h.run(`allTasks.some(task => ${JSON.stringify(excluded)}.includes(task.id))`), false);
   assert.equal(h.run(`DATA.weeks.some(week => scheduledTasksForWeek(week).some(task => ${JSON.stringify(excluded)}.includes(task.id)))`), false);
-  const markup = h.run('optionalExtensionsMarkup()');
-  assert.match(markup, /后续可选方向/);
-  assert.match(markup, /录制索引与回放（选做）/);
-  assert.doesNotMatch(markup, /data-task-action|data-progress-action|data-task-id=|<button/);
+  h.run('renderPlanner()');
+  assert.doesNotMatch(h.nodes.get('weekTasks').innerHTML, /data-optional-extensions|data-optional-extension-id|后续可选方向/);
   assert.equal(h.run('Object.keys(state.entries).length'), 0);
   finishLearning(h);
   assert.equal(h.run('allLearningComplete()'), true);
@@ -103,10 +108,11 @@ test('cancelled portfolio work and optional directions do not enter fixed sessio
   assert.doesNotMatch(career, /作品打磨|录制索引|回放入口|独立测量/);
 });
 
-test('both cancelled portfolio and earlier deepening histories remain readable and preserve their original acceptance evidence', () => {
+test('cancelled portfolio and earlier deepening records round-trip without changing original progress or acceptance evidence', () => {
   assert.equal(legacyDeepening.length, 11);
-  const retired = [...cancelledWork, ...legacyDeepening];
-  const oldReviews = [...new Set(data.optionalExtensions.flatMap(extension => (extension.historicalReviewKeys || [])))];
+  const retired = [...cancelledWork, ...legacyDeepening, ...retiredPractice];
+  const oldReviews = oldReviewKeys;
+  assert.equal(oldReviews.length, 5);
   const entries = Object.fromEntries([...retired.map(task => [task.id, { done: true, updatedAt: stamp,
     evidence: `旧成果 ${task.id}`, progress: { kind: 'practice', workedMinutes: task.durationMinutes, completedSteps: [0], note: '原始学习记录' } }]),
     ...oldReviews.map(key => [key, { done: true, updatedAt: stamp, evidence: `旧验收 ${key}` }])]);
@@ -115,12 +121,10 @@ test('both cancelled portfolio and earlier deepening histories remain readable a
   assert.equal(h.run('applicationReadiness().ready'), false);
   assert.equal(h.run(`DATA.milestones.some(goal => ['studio-portfolio', 'studio-rtc', 'studio-validation'].includes(goal.id))`), false);
   assert.equal(h.run(`DATA.milestones.some(goal => milestoneReview(goal)?.done)`), false);
-  const markup = h.run('optionalExtensionsMarkup()');
-  for (const task of retired) assert.ok(markup.includes(task.id), `The original ${task.id} evidence must remain readable`);
-  for (const key of oldReviews) assert.ok(markup.includes(`data-historical-review-key="${key}"`), `The original ${key} acceptance must remain readable`);
-  assert.match(markup, /原始学习记录/);
-  assert.match(markup, /原记录仅供追溯，不纳入当前计划的进度或完成门槛/);
-  assert.doesNotMatch(markup, /请按当前任务重新验收|<button|data-task-action|data-progress-action/);
+  for (const [id, record] of Object.entries(entries)) {
+    assert.deepEqual(h.json(`state.entries[${JSON.stringify(id)}]`), record,
+      `Removing the directory must preserve the exact original record ${id}`);
+  }
   h.run('exportData()');
   const backup = h.downloads[0];
   for (const id of [...retired.map(task => task.id), ...oldReviews]) {
@@ -134,49 +138,19 @@ test('both cancelled portfolio and earlier deepening histories remain readable a
 
 test('history-only cancelled-module imports preserve original timestamps and leave the current course stop untouched', async () => {
   const current = { done: false, updatedAt: '2027-06-02T12:00:00.000Z',
-    progress: { kind: 'practice', workedMinutes: 40, completedSteps: [0], note: '当前原课收尾进度' } };
-  const archives = Object.fromEntries([...cancelledWork, ...legacyDeepening].map(task => [task.id,
+    progress: { kind: 'video', segmentIndex: 0, positionSecond: finalVideo.learningSegments[0].startSecond, note: '当前原课收尾进度' } };
+  const archives = Object.fromEntries([...cancelledWork, ...legacyDeepening, ...retiredPractice].map(task => [task.id,
     { done: true, updatedAt: stamp, evidence: `仅历史 ${task.id}` }]));
-  const h = harness({ [coreFinal.id]: current });
+  const h = harness({ [finalVideo.id]: current });
   h.run(`globalThis.importPrompt = ''; confirmAction = async options => { importPrompt = options.message; return true; };`);
   await h.run(`importData({ text: async () => ${JSON.stringify(JSON.stringify({ version: 3, archivedEntries: archives }))} })`);
   assert.equal(h.json(`importStateWithReport(${JSON.stringify({ archivedEntries: archives })})`).matched, 0,
     'This fixture contains no history linked to a current task');
   assert.ok(h.run('importPrompt').includes(`包含 ${Object.keys(archives).length} 项原始历史记录，按原时间保留`));
-  assert.deepEqual(h.json(`state.entries[${JSON.stringify(coreFinal.id)}]`), current);
+  assert.deepEqual(h.json(`state.entries[${JSON.stringify(finalVideo.id)}]`), current);
   for (const [id, record] of Object.entries(archives)) assert.deepEqual(h.json(`state.entries[${JSON.stringify(id)}]`), record);
   assert.equal(h.run('allLearningComplete()'), false);
   assert.equal(h.run('state.pendingReplace'), false);
-});
-
-test('optional direction markup stays escaped, folded and separate from course check-ins and search', () => {
-  const custom = structuredClone(data);
-  const original = custom.optionalExtensions[0];
-  original.title = '<img src=x onerror="alert(1)">';
-  original.summary = '<script>alert(2)</script>';
-  original.topics = ['<svg onload="alert(3)">', 'RTC & TURN'];
-  const h = harness({}, custom);
-  const markup = h.run('optionalExtensionsMarkup()');
-  assert.match(markup, /data-optional-extensions><details><summary>/);
-  assert.doesNotMatch(markup, /<details open|<script|<img|<svg onload|<button|data-on-demand-tasks/);
-  assert.match(markup, /&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt;/);
-  assert.match(markup, /&lt;script&gt;alert\(2\)&lt;\/script&gt;/);
-  assert.match(markup, /RTC &amp; TURN/);
-  assert.equal(h.run('Object.keys(state.entries).length'), 0);
-  h.run(`selectedPhase = 'courses'; selectedWeek = DATA.planPhases[0].endWeek; selectedView = 'planner'; renderPlanner();`);
-  assert.match(h.nodes.get('weekTasks').innerHTML, /data-optional-extensions/);
-  assert.match(h.nodes.get('weekTasks').innerHTML, /data-on-demand-tasks/);
-  for (const track of ['ls', 'review', 'ydy', 'all']) {
-    h.run(`trackFilter = '${track}'; renderPlanner();`);
-    assert.equal(h.nodes.get('weekTasks').innerHTML.includes('data-optional-extensions'), ['all', 'ydy'].includes(track),
-      `Project reference directions must respect the ${track} source filter`);
-  }
-  h.run(`searchQuery = 'does-not-match'; renderPlanner();`);
-  assert.doesNotMatch(h.nodes.get('weekTasks').innerHTML, /data-optional-extensions/);
-  h.run(`searchQuery = ''; progressListScope = { phase: 'courses', track: 'ydy', project: 'studio-course' }; renderPlanner();`);
-  assert.doesNotMatch(h.nodes.get('weekTasks').innerHTML, /data-optional-extensions/);
-  h.run(`progressListScope = null; selectedPhase = 'career'; selectedWeek = DATA.planPhases.find(phase => phase.id === 'career').startWeek; renderPlanner();`);
-  assert.doesNotMatch(h.nodes.get('weekTasks').innerHTML, /data-optional-extensions/);
 });
 
 test('saved preferences for the removed projects phase and portfolio outline safely fall back to the course plan', () => {
@@ -187,23 +161,26 @@ test('saved preferences for the removed projects phase and portfolio outline saf
     const selected = h.json(`({ phase: selectedPhase, week: selectedWeek, progressPhase: selectedProgressPhase,
       scope: progressListScope, origin: progressListReturn })`);
     assert.equal(selected.phase, 'courses');
-    assert.ok(selected.week >= 1 && selected.week <= 33);
+    assert.ok(selected.week >= 1 && selected.week <= data.planPhases[0].endWeek);
     assert.equal(selected.progressPhase, 'courses');
     assert.equal(selected.scope, null);
     assert.equal(selected.origin, null);
     h.run('renderPlanner(); renderSummary();');
-    assert.match(h.nodes.get('weekTasks').innerHTML, /data-optional-extensions/);
+    assert.doesNotMatch(h.nodes.get('weekTasks').innerHTML, /data-optional-extensions|data-optional-extension-id|后续可选方向/);
     assert.equal((h.nodes.get('planPhaseSwitch').innerHTML.match(/data-phase=/g) || []).length, 2);
     assert.equal((h.nodes.get('progressPhaseSwitch').innerHTML.match(/data-progress-phase=/g) || []).length, 2);
     assert.doesNotMatch(h.nodes.get('planPhaseSwitch').innerHTML, /projects|作品打磨/);
-    assert.doesNotMatch(h.nodes.get('planSummary').innerHTML, /项目推进至/,
-      'Removing the project phase cannot relabel the career end date as a new project deadline');
+    const summary = h.nodes.get('planSummary').innerHTML;
+    assert.ok(summary.includes(h.run('formatDate(DATA.planRhythm.projectEndDate, true)')),
+      'The project deadline is the last Studio workday');
+    assert.ok(!summary.includes(h.run('formatDate(DATA.planPhases.at(-1).end, true)')),
+      'The career end date cannot become a new project deadline');
     assert.equal(h.run(`normalizeProgressListScope({ phase: 'all', track: 'ydy', project: 'studio-portfolio' })`), null);
   }
 });
 
-test('all 36 reference plan weeks render without promoting retired work or changing progress', () => {
-  assert.equal(data.weeks.length, 36);
+test('all reference plan weeks render without promoting retired work or changing progress', () => {
+  assert.equal(data.weeks.length, 37);
   const h = harness();
   const result = h.json(`(() => {
     const original = allTasks.length;
@@ -211,8 +188,8 @@ test('all 36 reference plan weeks render without promoting retired work or chang
       todayISO = () => dateAt(week.start, 2);
       selectedPhase = phaseForWeek(week).id; selectedProgressPhase = selectedPhase; selectedWeek = week.week; selectedView = 'planner';
       renderPlanner(); renderWeekList(); renderWeekPreview(); renderSummary(); renderToday(); renderContinue(); renderMilestones();
-      const hasExtensions = $('weekTasks').innerHTML.includes('data-optional-extensions');
-      if (hasExtensions !== (phaseForWeek(week).id === 'courses')) throw new Error('Optional direction display escaped its course scope');
+      if (/data-optional-extensions|data-optional-extension-id|后续可选方向/.test($('weekTasks').innerHTML))
+        throw new Error('A removed optional directory reappeared in week ' + week.week);
     }
     return { original, after: allTasks.length, entries: Object.keys(state.entries).length,
       accepted: DATA.milestones.filter(goal => goal.kind === 'project').map(goal => milestoneReview(goal)?.done || false) };
